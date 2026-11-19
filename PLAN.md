@@ -1,0 +1,151 @@
+# datumctl env
+
+A datumctl plugin that runs a program with environment variables taken from
+Datum Cloud ConfigMaps and Secrets, and manages those objects. Like daemontools'
+`envdir`, but the variables come from the cloud. Written in Go.
+
+## Structure
+
+Matches the other datumctl plugins (`dns`, `compute`):
+
+- Binary `datumctl-env`, source in `cmd/datumctl-env/`.
+- Built on `go.datum.net/datumctl/plugin`: `ServeManifest`, `NewRootCmd`,
+  `Context()` for org, project, API host and session, `Token()` for credentials.
+  No credential files of its own; the session must match the project.
+- Release with `.goreleaser-plugin.yaml` (`datumctl-env_{Linux,Darwin,Windows}_{x86_64,arm64}`).
+- Catalog entry `plugins/env.yaml` in `datum-cloud/datumctl-plugins`, kept current
+  by the `update-plugin-index` action.
+
+## Interface
+
+```
+datumctl env NAME -- CHILD [ARG...]
+```
+
+`NAME` is an app name. It selects every ConfigMap and every Secret in the
+project's `default` namespace labelled `env.datum.net/app=NAME`, and their keys
+become the child's environment. Selection is exact and done by the server. An
+object made outside the plugin joins an app by carrying the label.
+`datumctl env run NAME -- CHILD` is the same command; use it when `NAME` would
+collide with a subcommand. There is no namespace option: datumctl supports only
+`default`.
+
+Each key belongs to exactly one object in the app. If two objects define the
+same key, nothing runs, even when the values match. See Collisions.
+
+Managing an app:
+
+```
+datumctl env set    NAME KEY=VALUE...             # ConfigMap NAME
+datumctl env set    --secret NAME KEY...          # Secret NAME; values from no-echo prompt, or one KEY from stdin
+datumctl env convert-to-secret NAME KEY...       # move KEYs from ConfigMap NAME to Secret NAME
+datumctl env unset  [--secret] NAME KEY...
+datumctl env list   [NAME] [--keys-only]          # apps, or one app's objects and keys
+datumctl env import [--secret] NAME (-f FILE | --from-envdir DIR)
+```
+
+An app exists once it has a labelled object. There is no separate create
+step: the first `set` of a ConfigMap key creates ConfigMap `NAME`, and the
+first `set --secret` creates Secret `NAME`, each labelled
+`env.datum.net/app=NAME`. The two share the app's name with no suffix; they are
+different kinds, so the names don't clash. Nothing is created empty. `set`, `unset`, `list`, `import`, `convert-to-secret`
+and `run` are reserved and cannot be app names.
+
+## Naming
+
+Two teams can both reach for `web`, so names should carry some entropy. `set`
+(and `import`) help when the name is unseen or taken:
+
+- **Unseen `NAME`.** It offers `NAME-` plus a six-character suffix
+  (`web-x7k2qz`) and asks whether to use it, keep `NAME` as typed, or enter
+  another, then writes. The chosen name is printed so the user can reuse it.
+- **`NAME` exists.** It writes without a naming prompt, but says which app it
+  is writing into (object names and key counts, never values) and asks before
+  changing a key that already has a value. Declining a change to an existing
+  key also offers an unused `NAME-xxxxxx`, for the case where the user meant
+  a new app.
+
+The suffix comes from `k8s.io/apimachinery/pkg/util/rand.String(6)`, the
+generator Kubernetes itself uses. Its alphabet is `bcdfghjklmnpqrstvwxz2456789`:
+no vowels, so it can't spell words, and no `0`, `1` or `3`, which are easy to
+misread. That gives 27^6 (about 387 million) suffixes, and the plugin checks
+the one it offers is unused.
+
+With no TTY (CI, scripts) nothing prompts. An unseen `NAME` is used as typed.
+Changing an existing key needs `--yes`; without it the command exits 100.
+
+Names are `[a-z0-9-]`, start with a letter, end with a letter or digit, and
+are at most 63 characters, so each is valid as an object name and as a label
+value.
+
+## Collisions
+
+A key lives in one place: the ConfigMap or the Secret, never both, and never
+in two labelled objects.
+
+- **`set` and `import` refuse a key that another object in the app already
+  holds.** `set web FOO=bar` fails when Secret `web` has `FOO`, and
+  `set --secret web FOO` fails when ConfigMap `web` has it. The check covers
+  every object labelled for the app, not just the two the plugin creates.
+  Exit 111; the message names the key and the object that holds it, never a
+  value:
+
+  ```
+  error: FOO is already set in secret web; unset it there first
+  ```
+
+- **`convert-to-secret` takes a key from the ConfigMap into the Secret,
+  keeping its value.** `convert-to-secret web FOO` reads `FOO` from ConfigMap
+  `web`, writes it to Secret `web`, then removes it from the ConfigMap. No
+  value is prompted for or printed. Several keys can move at once.
+  - It writes the Secret first, then removes the key from the ConfigMap. If the
+    second step fails, the key is in both, `run` refuses, and the error tells
+    the user to rerun `convert-to-secret`, which finishes the removal.
+  - The value was public before the conversion, so the command reminds the
+    user to rotate it.
+  - There is no reverse verb. Secret to ConfigMap would make a secret value
+    public, so it stays two explicit steps: `unset --secret`, then `set`.
+- **`import` checks the whole file first.** If any key collides, nothing is
+  written.
+- **`run` is the backstop.** Two `set` commands racing, or an object labelled
+  by another tool, can still produce a duplicate. `run` lists the key and the
+  objects that hold it and execs nothing, even when the values match.
+
+## Rules
+
+- **Fail closed.** `datumctl env NAME` execs nothing until every selected
+  object is fetched and the whole environment is validated. Exit 111 on failure, 100 on usage.
+  `--allow-partial` is the only relaxation: it skips an object that cannot be
+  read, and never covers authentication or a failed listing. A name that selects
+  no objects is an error.
+- **Never print a Secret value, token or credential.** Messages name keys,
+  origins and HTTP statuses. Error text never contains a value of either kind,
+  and tests assert it. ConfigMap values are public and `list` shows them.
+- **Secret values never go on the command line.** `KEY=VALUE` is accepted for
+  ConfigMaps only. Secrets read the value from a no-echo prompt or stdin.
+- **`set` merges.** It patches keys and creates the object if missing.
+  Replacing the whole object needs `--replace`.
+- **Same validation on write as on run.** Valid variable names, no multi-line
+  values, `DATUM_*` keys refused.
+- **Credentials do not reach the child.** `DATUM_*` variables are scrubbed.
+- **`--dry-run`** shows a key-level diff; values are never shown.
+- **Secret values are masked.** Wherever a Secret key is shown, its value is
+  printed as `*****`, always five characters whatever the real length, so the
+  output shows the key exists without hinting at its length:
+  `DB_PASSWORD=*****`.
+
+## Verified against the API
+
+25 projects reachable from four sessions (production and staging), each run
+with the session that owns it:
+
+- `datumctl get configmap` and `get secret` list in all 25.
+- `datumctl apply -f ... --dry-run=server` accepts a ConfigMap and a Secret
+  (`stringData`) in all 25, and nothing is persisted.
+- A session that does not own the project gets Forbidden; that is the only
+  failure seen.
+- Label selectors (`-l key=value`, `key!=value`) are accepted on ConfigMaps and
+  Secrets. One project, `datum/internal-dns-service`, holds 1674 ConfigMaps, so
+  server-side selection matters.
+- Not yet tested: creating a labelled object and selecting it back, updates to
+  existing objects, key-level patching, `unset`.
