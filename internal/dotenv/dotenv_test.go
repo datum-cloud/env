@@ -1,0 +1,295 @@
+package dotenv
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"testing/iotest"
+)
+
+// marker is a value that must never appear in any error text.
+const marker = "s3cr3t-VALUE"
+
+func TestParse(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  map[string]string
+	}{
+		{name: "empty input", input: "", want: map[string]string{}},
+		{
+			name:  "blank and comment lines skipped",
+			input: "\n# comment\n   # indented comment\n \t \nA=1\n",
+			want:  map[string]string{"A": "1"},
+		},
+		{
+			name:  "export prefix dropped",
+			input: "export A=1\n  export\tB=2\n",
+			want:  map[string]string{"A": "1", "B": "2"},
+		},
+		{
+			name:  "export without space is part of the key",
+			input: "exportA=1\n",
+			want:  map[string]string{"exportA": "1"},
+		},
+		{
+			name:  "splits on first equals sign",
+			input: "A=b=c=d\n",
+			want:  map[string]string{"A": "b=c=d"},
+		},
+		{
+			name:  "key and value trimmed of spaces",
+			input: "  A  =  v  \n",
+			want:  map[string]string{"A": "v"},
+		},
+		{
+			name:  "empty value",
+			input: "A=\nB=  \n",
+			want:  map[string]string{"A": "", "B": ""},
+		},
+		{
+			name:  "double quotes removed",
+			input: `A="x y"` + "\n",
+			want:  map[string]string{"A": "x y"},
+		},
+		{
+			name:  "single quotes removed",
+			input: "A='x y'\n",
+			want:  map[string]string{"A": "x y"},
+		},
+		{
+			name:  "empty quoted value",
+			input: `A=""` + "\n" + "B=''\n",
+			want:  map[string]string{"A": "", "B": ""},
+		},
+		{
+			name:  "quotes trimmed only after surrounding spaces",
+			input: `A= "x" ` + "\n",
+			want:  map[string]string{"A": "x"},
+		},
+		{
+			name:  "inner spaces in quotes kept",
+			input: `A=" x "` + "\n",
+			want:  map[string]string{"A": " x "},
+		},
+		{
+			name:  "mismatched quotes kept",
+			input: `A="x'` + "\n" + `B='x"` + "\n",
+			want:  map[string]string{"A": `"x'`, "B": `'x"`},
+		},
+		{
+			name:  "lone quote kept",
+			input: `A="` + "\n",
+			want:  map[string]string{"A": `"`},
+		},
+		{
+			name:  "nested quotes only outer layer removed",
+			input: `A="'x'"` + "\n",
+			want:  map[string]string{"A": "'x'"},
+		},
+		{
+			name:  "no escape processing",
+			input: `A="a\nb\"c"` + "\n",
+			want:  map[string]string{"A": `a\nb\"c`},
+		},
+		{
+			name:  "CRLF line endings",
+			input: "A=1\r\nB=\"2\"\r\n",
+			want:  map[string]string{"A": "1", "B": "2"},
+		},
+		{
+			name:  "last line without newline",
+			input: "A=1\nB=2",
+			want:  map[string]string{"A": "1", "B": "2"},
+		},
+		{
+			name:  "inline hash is part of value",
+			input: "A=x # not a comment\n",
+			want:  map[string]string{"A": "x # not a comment"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Parse(strings.NewReader(tt.input))
+			if err != nil {
+				t.Fatalf("Parse error: %v", err)
+			}
+			if got == nil {
+				t.Fatalf("Parse returned nil map, want non-nil")
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Parse = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		wantErr string
+	}{
+		{name: "missing equals on line 1", input: "BAD\n", wantErr: "line 1: missing '='"},
+		{name: "missing equals counts blank and comment lines", input: "A=1\n\n# c\nBAD\n", wantErr: "line 4: missing '='"},
+		{name: "export with no equals", input: "export FOO\n", wantErr: "line 1: missing '='"},
+		{name: "empty key", input: "=x\n", wantErr: "line 1: empty key"},
+		{name: "empty key after trim", input: "A=1\n   =x\n", wantErr: "line 2: empty key"},
+		{name: "empty key after export", input: "export =x\n", wantErr: "line 1: empty key"},
+		{name: "duplicate key", input: "A=1\nA=2\n", wantErr: `duplicate key "A"`},
+		{name: "duplicate key with different spacing", input: "A=1\n  A  = 2\n", wantErr: `duplicate key "A"`},
+		{name: "duplicate key via export", input: "A=1\nexport A=2\n", wantErr: `duplicate key "A"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Parse(strings.NewReader(tt.input))
+			if err == nil {
+				t.Fatalf("Parse = %q, want error %q", got, tt.wantErr)
+			}
+			if err.Error() != tt.wantErr {
+				t.Errorf("Parse error = %q, want %q", err.Error(), tt.wantErr)
+			}
+			if got != nil {
+				t.Errorf("Parse returned a map with an error: %q", got)
+			}
+		})
+	}
+}
+
+// TestParseNoValueInErrors checks that no error text includes a value.
+func TestParseReaderError(t *testing.T) {
+	got, err := Parse(iotest.ErrReader(errors.New("boom")))
+	if err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("Parse error = %v, want one wrapping boom", err)
+	}
+	if got != nil {
+		t.Errorf("Parse returned a map with an error: %q", got)
+	}
+}
+
+func TestParseNoValueInErrors(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{name: "duplicate key whose value is the marker", input: "A=" + marker + "\nA=" + marker + "\n"},
+		{name: "duplicate key with marker in second value", input: "A=x\nA=" + marker + "\n"},
+		{name: "missing equals on a line holding the marker", input: "A=1\n" + marker + "\n"},
+		{name: "empty key with marker value", input: "=" + marker + "\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Parse(strings.NewReader(tt.input))
+			if err == nil {
+				t.Fatalf("Parse returned no error")
+			}
+			if strings.Contains(err.Error(), marker) {
+				t.Errorf("error leaks value: %q", err.Error())
+			}
+		})
+	}
+}
+
+// writeEnvdir creates a directory holding the given files (name -> content).
+// Names containing a slash are not supported; use the subdirs list instead.
+func writeEnvdir(t *testing.T, files map[string]string, subdirs ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, sub := range subdirs {
+		if err := os.Mkdir(filepath.Join(dir, sub), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestReadEnvdir(t *testing.T) {
+	dir := writeEnvdir(t, map[string]string{
+		"FIRST_LINE":   "abc\nmore",
+		"NO_NEWLINE":   "abc",
+		"TRAILING":     "x \t ",
+		"LEADING":      "  lead",
+		"INTERNAL":     "a b\tc",
+		"TRAILING_NL":  "val\n",
+		".hidden":      "h",
+		".DATUM_TOKEN": "secret",
+	}, "subdir")
+	// A file inside the subdirectory must not be read as a key.
+	if err := os.WriteFile(filepath.Join(dir, "subdir", "INSIDE"), []byte("i"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := ReadEnvdir(dir)
+	if err != nil {
+		t.Fatalf("ReadEnvdir error: %v", err)
+	}
+	want := map[string]string{
+		"FIRST_LINE":  "abc",
+		"NO_NEWLINE":  "abc",
+		"TRAILING":    "x",
+		"LEADING":     "  lead",
+		"INTERNAL":    "a b\tc",
+		"TRAILING_NL": "val",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ReadEnvdir = %q, want %q", got, want)
+	}
+}
+
+func TestReadEnvdirEmptyDir(t *testing.T) {
+	got, err := ReadEnvdir(t.TempDir())
+	if err != nil {
+		t.Fatalf("ReadEnvdir error: %v", err)
+	}
+	if got == nil || len(got) != 0 {
+		t.Errorf("ReadEnvdir = %v, want empty non-nil map", got)
+	}
+}
+
+func TestReadEnvdirErrors(t *testing.T) {
+	t.Run("empty file", func(t *testing.T) {
+		dir := writeEnvdir(t, map[string]string{"A": "ok", "EMPTY": ""})
+		_, err := ReadEnvdir(dir)
+		want := `envdir file "EMPTY" is empty`
+		if err == nil || err.Error() != want {
+			t.Fatalf("ReadEnvdir error = %v, want %q", err, want)
+		}
+	})
+	t.Run("missing directory", func(t *testing.T) {
+		_, err := ReadEnvdir(filepath.Join(t.TempDir(), "nope"))
+		if err == nil {
+			t.Fatal("ReadEnvdir on missing dir returned no error")
+		}
+	})
+	t.Run("dangling symlink names the file", func(t *testing.T) {
+		dir := writeEnvdir(t, nil)
+		if err := os.Symlink(filepath.Join(dir, "missing-target"), filepath.Join(dir, "LINK")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		_, err := ReadEnvdir(dir)
+		if err == nil || !strings.Contains(err.Error(), `envdir file "LINK"`) {
+			t.Fatalf("ReadEnvdir error = %v, want one naming LINK", err)
+		}
+	})
+}
+
+// TestReadEnvdirNoValueInErrors checks that an empty-file error never includes
+// the contents of any other file in the directory.
+func TestReadEnvdirNoValueInErrors(t *testing.T) {
+	dir := writeEnvdir(t, map[string]string{"GOOD": marker, "EMPTY": ""})
+	_, err := ReadEnvdir(dir)
+	if err == nil {
+		t.Fatal("ReadEnvdir returned no error")
+	}
+	if strings.Contains(err.Error(), marker) {
+		t.Errorf("error leaks value: %q", err.Error())
+	}
+}

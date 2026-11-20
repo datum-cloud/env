@@ -1,0 +1,114 @@
+# env
+
+[envdir](https://cr.yp.to/daemontools/envdir.html), from daemontools, ran a
+program with its environment read from a directory: one file per variable. That
+suited software that lived in one place on one machine for years.
+
+[direnv](https://direnv.net) brought the same idea to the shell. It loads a
+project's variables when you `cd` into its directory and unloads them when you
+leave, so a development environment follows you around the filesystem.
+
+Software is everywhere now. It runs on laptops, in CI, in containers, and in
+microVMs that start, do their work and disappear. Their configuration no longer
+sits in a directory on the box. It lives in the cloud, and the box is gone before
+anyone thinks about it.
+
+`datumctl env` is envdir for that world, and it takes a lesson from direnv.
+Where direnv keys variables to a directory, `env` keys them to an app name. The
+variables come from a ConfigMap and a Secret in your project, and the program
+runs with them and nothing else. Unlike direnv, it doesn't touch your
+interactive shell: it runs only the program you name. It uses no daemon, and it
+refuses to start on a partial or conflicting configuration. The design is in
+[docs/enhancements/env-plugin.md](docs/enhancements/env-plugin.md).
+
+## Install
+
+The plugin is not in the official catalog yet, so build it from source and
+trust the binary:
+
+```sh
+go install ./cmd/datumctl-env      # installs ~/go/bin/datumctl-env
+datumctl plugin trust env
+```
+
+Trust is pinned to the binary's fingerprint. After every rebuild, run both
+commands again.
+
+Confirm it is found:
+
+```sh
+datumctl env --help
+```
+
+## Prerequisites
+
+- A datumctl session for the project you use. The plugin uses that session's
+  credentials; there are no credential files of its own.
+- Access to ConfigMaps and Secrets in the project's `default` namespace:
+  `get`, `list`, `create` and `patch`.
+
+## Usage
+
+An **app** is every ConfigMap and Secret labelled `env.datum.net/app=NAME`.
+
+```sh
+# Run a program with an app's environment
+datumctl env web -- ./server --port 8080
+
+# Set config values (ConfigMap `web`)
+datumctl env set web PORT=8080 LOG_LEVEL=info
+
+# Set a secret value: prompts without echo, or reads stdin when piped
+datumctl env set --secret web DB_PASSWORD
+
+# See apps, then one app's keys (Secret values show as *****)
+datumctl env list
+datumctl env list web
+
+# Preview a change without writing
+datumctl env set --dry-run web PORT=9090
+
+# Remove keys
+datumctl env unset web LOG_LEVEL
+datumctl env unset --secret web DB_PASSWORD
+
+# Move a key from the ConfigMap into the Secret, keeping its value
+datumctl env convert-to-secret web LOG_LEVEL
+
+# Import a .env file or an envdir
+datumctl env import web -f .env
+datumctl env import --secret web --from-envdir ./secrets
+```
+
+`datumctl env run web -- ./server` is the same as the bare form. Use it when an
+app name would collide with a subcommand.
+
+Pass `--project` and `--session` as you would for any datumctl command. Without
+them the plugin uses the current context.
+
+## Rules that matter
+
+- **Each key lives in one object.** If two objects in an app define the same
+  key, `run` refuses, even when the values match.
+- **Secret values never go on the command line.** `set --secret` reads them
+  from a prompt or stdin.
+- **Changing a key needs confirmation.** At a terminal you are asked. Without
+  one, pass `--yes`.
+- **Objects that are not labelled for the app are never touched**, even when
+  they have the app's name.
+- **Failures exit non-zero and write nothing.** Usage errors exit 100, and
+  other failures exit 111. `run` execs nothing unless every object is read and
+  valid.
+
+## Security note
+
+Masking keeps Secret values out of `list` and other normal output. It is not
+access control. Anyone who can run a program with an app's environment can read
+its Secret values, for example with `datumctl env web -- printenv DB_PASSWORD`.
+Limit access with RBAC on the Secret.
+
+## Status
+
+Implemented, not released. See the
+[design doc](docs/enhancements/env-plugin.md) for what is built, what is not,
+and what has been verified.

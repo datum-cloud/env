@@ -1,8 +1,20 @@
-# datumctl env
+# `datumctl env` plugin
 
-A datumctl plugin that runs a program with environment variables taken from
-Datum Cloud ConfigMaps and Secrets, and manages those objects. Like daemontools'
-`envdir`, but the variables come from the cloud. Written in Go.
+| | |
+|---|---|
+| **Status** | Implemented; not released |
+| **Author** | Engineering |
+| **Created** | 2026-11-19 |
+
+> [!NOTE]
+> Sections describe what the plugin does. Anything marked **not built** is planned
+> but absent. See [Open questions](#open-questions) for what is undecided.
+
+## Summary
+
+`datumctl env` runs a program with environment variables taken from Datum Cloud
+ConfigMaps and Secrets, and manages those objects. It is `envdir` for the cloud:
+one command, no shell, no daemon. Written in Go.
 
 ## Structure
 
@@ -12,9 +24,9 @@ Matches the other datumctl plugins (`dns`, `compute`):
 - Built on `go.datum.net/datumctl/plugin`: `ServeManifest`, `NewRootCmd`,
   `Context()` for org, project, API host and session, `Token()` for credentials.
   No credential files of its own; the session must match the project.
-- Release with `.goreleaser-plugin.yaml` (`datumctl-env_{Linux,Darwin,Windows}_{x86_64,arm64}`).
+- Release with `.goreleaser-plugin.yaml` (`datumctl-env_{Linux,Darwin,Windows}_{x86_64,arm64}`). **Not built.**
 - Catalog entry `plugins/env.yaml` in `datum-cloud/datumctl-plugins`, kept current
-  by the `update-plugin-index` action.
+  by the `update-plugin-index` action. **Not built.**
 
 ## Interface
 
@@ -114,17 +126,23 @@ in two labelled objects.
 ## Rules
 
 - **Fail closed.** `datumctl env NAME` execs nothing until every selected
-  object is fetched and the whole environment is validated. Exit 111 on failure, 100 on usage.
-  `--allow-partial` is the only relaxation: it skips an object that cannot be
-  read, and never covers authentication or a failed listing. A name that selects
-  no objects is an error.
+  object is fetched and the whole environment is validated. Exit 111 on
+  failure, 100 on usage. A name that selects no objects is an error. There is
+  no partial mode: an app is read with one labelled listing per kind, so there
+  is no single object to skip.
+- **Objects outside the app are never touched.** An object named after the app
+  but not labelled `env.datum.net/app=NAME` would be invisible to run, so keys
+  written there would vanish. `set`, `import`, `unset` and `convert-to-secret`
+  refuse it, and nothing is written.
+- **Secret values cannot be empty.** An empty value usually means stdin was
+  empty or Enter was pressed by mistake.
 - **Never print a Secret value, token or credential.** Messages name keys,
   origins and HTTP statuses. Error text never contains a value of either kind,
   and tests assert it. ConfigMap values are public and `list` shows them.
 - **Secret values never go on the command line.** `KEY=VALUE` is accepted for
   ConfigMaps only. Secrets read the value from a no-echo prompt or stdin.
 - **`set` merges.** It patches keys and creates the object if missing.
-  Replacing the whole object needs `--replace`.
+  Replacing the whole object needs `--replace`. **Not built.**
 - **Same validation on write as on run.** Valid variable names, no multi-line
   values, `DATUM_*` keys refused.
 - **Credentials do not reach the child.** `DATUM_*` variables are scrubbed.
@@ -134,7 +152,7 @@ in two labelled objects.
   output shows the key exists without hinting at its length:
   `DB_PASSWORD=*****`.
 
-## Verified against the API
+## Verification
 
 25 projects reachable from four sessions (production and staging), each run
 with the session that owns it:
@@ -144,8 +162,32 @@ with the session that owns it:
   (`stringData`) in all 25, and nothing is persisted.
 - A session that does not own the project gets Forbidden; that is the only
   failure seen.
-- Label selectors (`-l key=value`, `key!=value`) are accepted on ConfigMaps and
-  Secrets. One project, `datum/internal-dns-service`, holds 1674 ConfigMaps, so
-  server-side selection matters.
-- Not yet tested: creating a labelled object and selecting it back, updates to
-  existing objects, key-level patching, `unset`.
+- Label selectors are accepted on ConfigMaps and Secrets. One project,
+  `datum/internal-dns-service`, holds 1674 ConfigMaps, so server-side
+  selection matters.
+
+The built plugin, against staging project `drewr-yh8cy8` (test apps deleted
+afterwards): create by `set` with labels, Secret from stdin, `list` with
+masking, run with the Secret reaching the child and no `DATUM_*` variable
+leaking, change refused without `--yes`, unchanged detection, collision
+refusal, Secret on argv refused, dry-run, `convert-to-secret`, `unset`, the
+apps table, and the interactive name suggestion through a pseudo-terminal.
+
+Through `datumctl` itself (installed with `go install`, then
+`datumctl plugin trust env`): `--session` and `--project` work before or after
+the subcommand, plugin exit codes 100 and 111 reach the shell, and the child's
+own exit status does too.
+
+## Open questions
+
+- **Protecting a new app name.** `set` on an existing app writes into it. A
+  `--new` flag could refuse when the app exists. Not built.
+- **Reading one ConfigMap value.** A `get NAME KEY` command would help scripts.
+  It would refuse Secret keys. Not built.
+- **Secret masking is not access control.** `datumctl env NAME -- printenv KEY`
+  and `datumctl get secret -o yaml` both reveal Secret values to anyone with
+  access. Masking only keeps values out of normal output. Real protection
+  comes from RBAC.
+- **Name collisions.** `NAME` selects only exact labels, so `web` and
+  `web-x7k2qz` are separate apps. Name clashes are only a concern when two
+  teams pick the same name, which the suffix suggestion addresses.
