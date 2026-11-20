@@ -43,13 +43,14 @@ func (e *CollisionError) Error() string {
 }
 
 // ValidKey reports whether k may be an environment variable here: it matches
-// ^[A-Za-z_][A-Za-z0-9_]*$ and does not start with "DATUM_". The error names
-// the key and the rule it broke.
+// ^[A-Za-z_][A-Za-z0-9_]*$ and does not start with "DATUM_" in any case
+// (variable names are case-insensitive on Windows). The error names the key
+// and the rule it broke.
 func ValidKey(k string) error {
 	if !validKeyRE.MatchString(k) {
 		return fmt.Errorf("invalid key %q: must match [A-Za-z_][A-Za-z0-9_]*", k)
 	}
-	if strings.HasPrefix(k, "DATUM_") {
+	if reserved(k) {
 		return fmt.Errorf("invalid key %q: DATUM_* keys are reserved", k)
 	}
 	return nil
@@ -208,43 +209,65 @@ func sortedKeys(m map[string]string) []string {
 }
 
 // Scrub returns environ (KEY=VALUE strings) without any entry whose key
-// starts with "DATUM_". Order is preserved.
+// starts with "DATUM_" in any case. Order is preserved.
 func Scrub(environ []string) []string {
 	out := make([]string, 0, len(environ))
 	for _, e := range environ {
-		if !strings.HasPrefix(envKey(e), "DATUM_") {
+		if !reserved(envKey(e)) {
 			out = append(out, e)
 		}
 	}
 	return out
 }
 
-// envKey returns the part of an environ entry before its first '='. An entry
-// with no '=' is treated as all key, so it is scrubbed if it looks reserved.
+// reserved reports whether key starts with "DATUM_", ignoring case.
+func reserved(key string) bool {
+	return len(key) >= len("DATUM_") && strings.EqualFold(key[:len("DATUM_")], "DATUM_")
+}
+
+// envKey returns the part of an environ entry before its first '=', not
+// counting a leading '=': Windows keeps per-drive directories in entries such
+// as "=C:=C:\work", whose key is "=C:". An entry with no '=' is all key, so
+// it is scrubbed if it looks reserved.
 func envKey(e string) string {
-	if i := strings.IndexByte(e, '='); i >= 0 {
-		return e[:i]
+	if i := strings.IndexByte(e[min(1, len(e)):], '='); i >= 0 {
+		return e[:i+min(1, len(e))]
 	}
 	return e
 }
 
 // Merge returns Scrub(environ) with vars overlaid: a key in vars replaces the
-// same key in environ. Result is sorted by key, one KEY=VALUE per entry.
-func Merge(environ []string, vars map[string]string) []string {
-	env := make(map[string]string)
+// same key in environ. With foldCase, which callers set on Windows where
+// variable names are case-insensitive, "PATH" in vars also replaces "Path" in
+// environ, and the result uses the spelling from vars. An environ entry with
+// no '=' is dropped. Result is sorted by key, one KEY=VALUE per entry.
+func Merge(environ []string, vars map[string]string, foldCase bool) []string {
+	fold := func(k string) string {
+		if foldCase {
+			return strings.ToUpper(k)
+		}
+		return k
+	}
+	type kv struct{ key, value string }
+	env := make(map[string]kv)
 	for _, e := range Scrub(environ) {
-		i := strings.IndexByte(e, '=')
-		if i < 0 {
+		k := envKey(e)
+		if len(k) == len(e) {
 			continue
 		}
-		env[e[:i]] = e[i+1:]
+		env[fold(k)] = kv{k, e[len(k)+1:]}
 	}
 	for k, v := range vars {
-		env[k] = v
+		env[fold(k)] = kv{k, v}
 	}
-	out := make([]string, 0, len(env))
-	for _, k := range sortedKeys(env) {
-		out = append(out, k+"="+env[k])
+	entries := make([]kv, 0, len(env))
+	for _, e := range env {
+		entries = append(entries, e)
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].key < entries[j].key })
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, e.key+"="+e.value)
 	}
 	return out
 }

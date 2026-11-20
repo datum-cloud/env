@@ -45,7 +45,7 @@ func TestValidKey(t *testing.T) {
 		{key: "FOO", wantErr: ""},
 		{key: "_x1", wantErr: ""},
 		{key: "a", wantErr: ""},
-		{key: "datum_x", wantErr: ""},  // reserved prefix is case-sensitive
+		{key: "datum_x", wantErr: `invalid key "datum_x": DATUM_* keys are reserved`}, // any case: Windows names ignore case
 		{key: "DATUM", wantErr: ""},    // no trailing underscore, not reserved
 		{key: "DATUMX_Y", wantErr: ""}, // not the DATUM_ prefix
 		{key: "", wantErr: `invalid key "": must match [A-Za-z_][A-Za-z0-9_]*`},
@@ -355,9 +355,9 @@ func TestScrub(t *testing.T) {
 			want:    []string{"PATH=/bin", "HOME=/h", "FOO=DATUM_X"},
 		},
 		{
-			name:    "prefix must be exact",
+			name:    "prefix must start the key, in any case",
 			environ: []string{"XDATUM_A=1", "datum_a=1", "DATUMA=1"},
-			want:    []string{"XDATUM_A=1", "datum_a=1", "DATUMA=1"},
+			want:    []string{"XDATUM_A=1", "DATUMA=1"},
 		},
 		{
 			name:    "entry without = that is reserved is removed",
@@ -441,7 +441,7 @@ func TestMerge(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Merge(tt.environ, tt.vars)
+			got := Merge(tt.environ, tt.vars, false)
 			if got == nil {
 				t.Fatalf("Merge returned nil, want non-nil")
 			}
@@ -642,5 +642,35 @@ func TestReportNameHidesTail(t *testing.T) {
 	}
 	if !strings.HasPrefix(out, name[:4]) {
 		t.Errorf("ReportName output %q does not start with %q", out, name[:4])
+	}
+}
+
+func TestMergeFoldCase(t *testing.T) {
+	environ := []string{"Path=C:\\Windows", "windir=C:\\Windows", "=C:=C:\\work", "=D:=D:\\data", "datum_session=s"}
+	vars := map[string]string{"PATH": "C:\\app", "NEW": "1"}
+
+	got := Merge(environ, vars, true)
+	want := []string{"=C:=C:\\work", "=D:=D:\\data", "NEW=1", "PATH=C:\\app", "windir=C:\\Windows"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Merge fold = %q, want %q", got, want)
+	}
+
+	// Without folding, Path and PATH are different names, as on Unix.
+	got = Merge(environ, vars, false)
+	want = []string{"=C:=C:\\work", "=D:=D:\\data", "NEW=1", "PATH=C:\\app", "Path=C:\\Windows", "windir=C:\\Windows"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Merge no fold = %q, want %q", got, want)
+	}
+}
+
+func TestReservedIgnoresCase(t *testing.T) {
+	for _, k := range []string{"DATUM_X", "datum_session", "Datum_Api_Host"} {
+		if err := ValidKey(k); err == nil || !strings.Contains(err.Error(), "reserved") {
+			t.Errorf("ValidKey(%q) = %v, want reserved", k, err)
+		}
+	}
+	got := Scrub([]string{"datum_session=s", "Datum_X=1", "DATUMX=keep", "A=1"})
+	if want := []string{"DATUMX=keep", "A=1"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Scrub = %q, want %q", got, want)
 	}
 }

@@ -6,12 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 
 	"github.com/spf13/cobra"
 	"go.datum.net/datumctl/plugin"
 
 	"go.datum.net/env/internal/store"
 )
+
+// goos is runtime.GOOS, a variable so tests can act as another platform.
+var goos = runtime.GOOS
 
 // Exit codes.
 const (
