@@ -33,7 +33,9 @@ Matches the other datumctl plugins (`dns`, `compute`):
   child gets the PID, signals and exit status directly. Windows cannot replace
   a process, so there `run` starts the child as a subprocess attached to the
   same stdin, stdout and stderr, ignores Ctrl-C itself so the child handles
-  it, and exits with the child's status.
+  it, and exits with the child's status. Variable names are case-insensitive
+  on Windows, so there an app key replaces an inherited variable that differs
+  only in case: the app's `PATH` replaces the inherited `Path`.
 
 ## Interface
 
@@ -201,8 +203,9 @@ and the error names the line number and exit status only. The run times out
 after a minute.
 
 **The file is code.** It runs with the caller's permissions, so `--shell` is
-opt-in and meant for files the caller trusts. It needs bash, so it does not
-work on Windows. It reads a file on disk, not stdin or an envdir.
+opt-in and meant for files the caller trusts. It needs bash, and it is
+refused on Windows, which cannot pass the extra file descriptors the dumps
+use to a child process. It reads a file on disk, not stdin or an envdir.
 
 
 ## Rules
@@ -232,7 +235,9 @@ work on Windows. It reads a file on disk, not stdin or an envdir.
   in values, `DATUM_*` keys refused. Values may span lines, so certificates
   and keys can be stored; `list` prints a multi-line ConfigMap value quoted,
   as `"line1\nline2"`.
-- **Credentials do not reach the child.** `DATUM_*` variables are scrubbed.
+- **Credentials do not reach the child.** `DATUM_*` variables are scrubbed,
+  in any case, and `DATUM_*` keys are refused in any case, since `datum_x`
+  and `DATUM_X` are the same variable on Windows.
 - **`--dry-run`** shows a key-level diff; values are never shown.
 - **Secret values are masked.** Wherever a Secret key is shown, its value is
   printed as `*****`, always five characters whatever the real length, so the
@@ -275,6 +280,3 @@ own exit status does too.
   and `datumctl get secret -o yaml` both reveal Secret values to anyone with
   access. Masking only keeps values out of normal output. Real protection
   comes from RBAC.
-- **Windows variable names are case-insensitive.** The child's environment is
-  merged by exact name, so an app key `PATH` and an inherited `Path` both
-  reach a Windows child. Not handled yet.

@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -82,6 +83,9 @@ var lineRe = regexp.MustCompile(`: line ([0-9]+): `)
 // itself. A variable the file unsets, or sets to the value it already had, is
 // not returned.
 func Run(ctx context.Context, opts Options, path string) (map[string]string, error) {
+	if runtime.GOOS == "windows" {
+		return nil, errors.New("not supported on Windows, which cannot pass extra file descriptors to a child process")
+	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err

@@ -391,3 +391,19 @@ func TestImportCollisionPrintsNoReport(t *testing.T) {
 		t.Errorf("report printed after a failed write:\n%s", e.Stdout)
 	}
 }
+
+func TestImportShellRefusedOnWindows(t *testing.T) {
+	old := goos
+	goos = "windows"
+	t.Cleanup(func() { goos = old })
+	e := newTestEnv(t)
+	e.ShellEnv = func(context.Context, string) (map[string]string, error) {
+		t.Fatal("the shell ran")
+		return nil, nil
+	}
+	err := e.run("import", "--shell", "web", "-f", "app.env")
+	assertCode(t, err, ExitUsage)
+	if !strings.Contains(err.Error(), "not supported on Windows") {
+		t.Fatalf("error = %v", err)
+	}
+}

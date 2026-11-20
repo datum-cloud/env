@@ -24,6 +24,40 @@ jobs:
       - name: Test
         run: go test -count=1 ./...
 
+  windows:
+    # run starts the child as a subprocess on Windows instead of replacing the
+    # process, and variable names there are case-insensitive. These run the
+    # tests, including a real child started that way, on a real Windows host.
+    name: Run on Windows
+    runs-on: windows-latest
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -count=1 ./...
+
+      - name: Smoke-test the binary
+        shell: pwsh
+        run: |
+          go build -o datumctl-env.exe ./cmd/datumctl-env
+          $manifest = ./datumctl-env.exe --plugin-manifest | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $manifest.name -ne "env") { throw "plugin manifest: exit $LASTEXITCODE, name '$($manifest.name)'" }
+          ./datumctl-env.exe --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "--help exited $LASTEXITCODE" }
+          $env:DATUM_PROJECT = "p"
+          ./datumctl-env.exe import --shell web -f app.env 2>&1 | Out-Null
+          if ($LASTEXITCODE -ne 100) { throw "import --shell exited $LASTEXITCODE, want 100" }
+          "smoke test passed"
+
   build:
     # The plugin ships for these six targets. run uses a different exec path
     # on Windows, so building every target catches a platform-only break.

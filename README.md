@@ -101,7 +101,7 @@ after the import, so a pasted base64 line never becomes a key unnoticed. Write
 
 `import --shell` runs the file as code, with your permissions, so use it only
 on files you trust. Its output and error text are never shown; a failure names
-the line number. It needs bash.
+the line number. It needs bash and is not available on Windows.
 
 When an app name is new, `set` and `import` at a terminal offer a name with a
 random suffix, such as `web-x7k2qz`, so two teams don't collide on `web`.

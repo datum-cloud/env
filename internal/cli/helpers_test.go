@@ -27,6 +27,10 @@ type testEnv struct {
 	Stderr  *bytes.Buffer
 	Environ []string
 	Execs   []execCall
+	// LookPath and Exec, when set, replace the fakes, for tests that start
+	// a real child.
+	LookPath func(file string) (string, error)
+	Exec     func(path string, argv []string, env []string) error
 	// ShellEnv stands in for running a file in bash (import --shell).
 	ShellEnv func(ctx context.Context, path string) (map[string]string, error)
 	// Project is the project the store was opened with.
@@ -67,6 +71,12 @@ func (e *testEnv) run(args ...string) error {
 			return nil
 		},
 		ShellEnv: e.ShellEnv,
+	}
+	if e.LookPath != nil {
+		d.LookPath = e.LookPath
+	}
+	if e.Exec != nil {
+		d.Exec = e.Exec
 	}
 	root := NewRoot(d)
 	root.SetArgs(args)

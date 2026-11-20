@@ -43,6 +43,9 @@ are never shown; a failure names the line number only.`,
 			if hasFile == hasDir {
 				return Usage("give exactly one of -f FILE or --from-envdir DIR")
 			}
+			if shell && goos == "windows" {
+				return Usage("--shell is not supported on Windows: it reads the environment back over extra file descriptors, which Windows cannot pass to a child process")
+			}
 			if shell && (!hasFile || file == "-") {
 				return Usage("--shell needs -f FILE, a file on disk; it cannot read stdin or an envdir")
 			}
