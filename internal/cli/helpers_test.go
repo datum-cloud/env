@@ -104,3 +104,13 @@ func assertCode(t *testing.T, err error, want int) {
 		t.Fatalf("exit code = %d, want %d (err: %v)", got, want, err)
 	}
 }
+
+// asPlatform makes the CLI act as if it runs on goos for the rest of the test.
+// The --shell tests use it to run their fake shell on every host, Windows
+// included, where the real --shell is refused.
+func asPlatform(t *testing.T, platform string) {
+	t.Helper()
+	old := goos
+	goos = platform
+	t.Cleanup(func() { goos = old })
+}

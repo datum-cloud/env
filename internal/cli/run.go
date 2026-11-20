@@ -47,7 +47,7 @@ func runApp(cmd *cobra.Command, d *Deps, args []string) error {
 	}
 	// Variable names are case-insensitive on Windows, so an app key must
 	// replace an inherited one that differs only in case.
-	env := envset.Merge(d.Environ(), vars, goos == "windows")
+	env := envset.Merge(d.Environ(), vars, goos == windowsOS)
 	path, err := d.LookPath(child)
 	if err != nil {
 		return Failure(`program "%s" not found`, child)

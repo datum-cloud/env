@@ -17,6 +17,9 @@ import (
 // goos is runtime.GOOS, a variable so tests can act as another platform.
 var goos = runtime.GOOS
 
+// windowsOS is runtime.GOOS on Windows.
+const windowsOS = "windows"
+
 // Exit codes.
 const (
 	ExitUsage   = 100

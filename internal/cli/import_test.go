@@ -196,6 +196,7 @@ func TestImportBadLineNeverQuoted(t *testing.T) {
 }
 
 func TestImportShell(t *testing.T) {
+	asPlatform(t, "linux")
 	const pem = "-----BEGIN PRIVATE KEY-----\ns3cr3t-VALUE\n-----END PRIVATE KEY-----"
 	e := newTestEnv(t)
 	var ranPath string
@@ -217,6 +218,7 @@ func TestImportShell(t *testing.T) {
 }
 
 func TestImportShellFailureNamesLineOnly(t *testing.T) {
+	asPlatform(t, "linux")
 	e := newTestEnv(t)
 	e.ShellEnv = func(context.Context, string) (map[string]string, error) {
 		return nil, &shellenv.Error{Line: 2, Status: 127}
@@ -233,6 +235,7 @@ func TestImportShellFailureNamesLineOnly(t *testing.T) {
 }
 
 func TestImportShellUsage(t *testing.T) {
+	asPlatform(t, "linux")
 	for name, args := range map[string][]string{
 		"stdin":  {"import", "--shell", "web", "-f", "-"},
 		"envdir": {"import", "--shell", "web", "--from-envdir", "dir"},
@@ -250,6 +253,7 @@ func TestImportShellUsage(t *testing.T) {
 }
 
 func TestImportShellReservedKeyRefused(t *testing.T) {
+	asPlatform(t, "linux")
 	e := newTestEnv(t)
 	e.ShellEnv = func(context.Context, string) (map[string]string, error) {
 		return map[string]string{"DATUM_TOKEN": "x", "A": "1"}, nil
@@ -261,6 +265,7 @@ func TestImportShellReservedKeyRefused(t *testing.T) {
 }
 
 func TestImportShellSkipsBlankAndReports(t *testing.T) {
+	asPlatform(t, "linux")
 	const name = "c2VjcmV0LWJhc2U2NC1ib2R5PT0"
 	e := newTestEnv(t)
 	e.ShellEnv = func(context.Context, string) (map[string]string, error) {
@@ -280,6 +285,7 @@ func TestImportShellSkipsBlankAndReports(t *testing.T) {
 }
 
 func TestImportShellAllBlankFails(t *testing.T) {
+	asPlatform(t, "linux")
 	e := newTestEnv(t)
 	e.ShellEnv = func(context.Context, string) (map[string]string, error) {
 		return map[string]string{"A": "", "B": "="}, nil
@@ -393,9 +399,7 @@ func TestImportCollisionPrintsNoReport(t *testing.T) {
 }
 
 func TestImportShellRefusedOnWindows(t *testing.T) {
-	old := goos
-	goos = "windows"
-	t.Cleanup(func() { goos = old })
+	asPlatform(t, "windows")
 	e := newTestEnv(t)
 	e.ShellEnv = func(context.Context, string) (map[string]string, error) {
 		t.Fatal("the shell ran")

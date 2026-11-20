@@ -68,8 +68,10 @@ func TestRunRealChild(t *testing.T) {
 	unix := `[ -z "$DATUM_SESSION" ] || exit 1; [ -z "$datum_api_host" ] || exit 1; [ "$PATH" = /app-path ] || exit 2; [ "$APP_KEY" = v ] && exit 3; exit 4`
 	// No double quotes: Go escapes them as \" on the Windows command line,
 	// which cmd.exe does not understand. An undefined variable is checked
-	// with "if defined", since cmd leaves %UNDEFINED% unexpanded.
-	windows := `if defined DATUM_SESSION exit 1 & if defined datum_api_host exit 1 & if not %PATH%==C:\app-path exit 2 & if %APP_KEY%==v exit 3 & exit 4`
+	// with "if defined", since cmd leaves %UNDEFINED% unexpanded. Each if is
+	// in parentheses because cmd's if takes the rest of the line, including
+	// any "& next command", as its body.
+	windows := `(if defined DATUM_SESSION exit 1) & (if defined datum_api_host exit 1) & (if not %PATH%==C:\app-path exit 2) & (if %APP_KEY%==v exit 3) & exit 4`
 	path, argv := shellCommand(t, unix, windows)
 
 	e := newTestEnv(t)
