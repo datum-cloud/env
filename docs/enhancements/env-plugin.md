@@ -24,9 +24,18 @@ Matches the other datumctl plugins (`dns`, `compute`):
 - Built on `go.datum.net/datumctl/plugin`: `ServeManifest`, `NewRootCmd`,
   `Context()` for org, project, API host and session, `Token()` for credentials.
   No credential files of its own; the session must match the project.
-- Release with `.goreleaser-plugin.yaml` (`datumctl-env_{Linux,Darwin,Windows}_{x86_64,arm64}`). **Not built.**
-- Catalog entry `plugins/env.yaml` in `datum-cloud/datumctl-plugins`, kept current
-  by the `update-plugin-index` action. **Not built.**
+- Release with `.goreleaser-plugin.yaml` and the Release Plugin workflow:
+  publishing a GitHub release builds five flat archives
+  (`datumctl-env_{Linux,Darwin}_{x86_64,arm64}.tar.gz` and
+  `datumctl-env_Windows_x86_64.zip`, each with the binary, `LICENSE` and
+  `README.md`) plus `checksums.txt`, and attaches them to the release. There
+  is no windows/arm64 archive because datumctl publishes no asset name for it.
+  Licensed Apache-2.0.
+- Catalog entry `plugins/env.yaml` in `datum-cloud/datumctl-plugins`. The
+  workflow's `update-plugin-index` step keeps it current, but it can only
+  update an existing entry, so the first release needs a hand-written catalog
+  PR; until the entry exists the step skips with a notice. **Entry not added
+  yet.**
 - CI on every push and pull request, matching `dns`: vet, tests on Linux and
   Windows, golangci-lint with the same `.golangci.yml`, and a build of all six
   release targets. The tests include `test/plugin`, which runs the built
