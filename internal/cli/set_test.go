@@ -45,10 +45,28 @@ func TestSetConfigMapUnseenNonInteractive(t *testing.T) {
 	}
 }
 
-func TestSetUnseenInteractiveDefaultSuggests(t *testing.T) {
+// Enter keeps the typed name: a new app is never created under a name the
+// person did not type or explicitly accept.
+func TestSetUnseenInteractiveDefaultKeepsTypedName(t *testing.T) {
 	e := newTestEnv(t)
 	e.Prompt.IsInteractive = true
 	e.Prompt.Lines = []string{""}
+	assertCode(t, e.run("set", "web", "FOO=bar"), 0)
+	if writeData(e, envset.ConfigMap, "web")["FOO"] != "bar" {
+		t.Fatalf("FOO not written to app web: %v", e.Fake.Objects[envset.ConfigMap])
+	}
+	if strings.Contains(e.Stderr.String(), "Run it with") {
+		t.Errorf("printed a run hint for the typed name:\n%s", e.Stderr)
+	}
+	if len(e.Prompt.Asked) != 1 || !strings.Contains(e.Prompt.Asked[0], "[N] keep \"web\"") {
+		t.Errorf("prompt = %q, want the keep option as the default", e.Prompt.Asked)
+	}
+}
+
+func TestSetUnseenInteractiveYesUsesSuggestion(t *testing.T) {
+	e := newTestEnv(t)
+	e.Prompt.IsInteractive = true
+	e.Prompt.Lines = []string{"y"}
 	assertCode(t, e.run("set", "web", "FOO=bar"), 0)
 
 	re := regexp.MustCompile(`^web-[bcdfghjklmnpqrstvwxz2456789]{6}$`)
@@ -77,6 +95,7 @@ func TestSetUnseenInteractiveAnswers(t *testing.T) {
 		wantCode int
 	}{
 		{name: "keep typed name", lines: []string{"k"}, wantApp: "web", wantCode: 0},
+		{name: "no keeps typed name", lines: []string{"n"}, wantApp: "web", wantCode: 0},
 		{name: "other name", lines: []string{"o", "api"}, wantApp: "api", wantCode: 0},
 		{name: "unrecognized answer", lines: []string{"zzz"}, wantApp: "", wantCode: 100},
 	}

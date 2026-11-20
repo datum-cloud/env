@@ -62,7 +62,7 @@ func runWrite(ctx context.Context, w *writeReq) error {
 	renamed := app != w.name
 
 	if len(sources) > 0 {
-		fmt.Fprintf(w.d.Stderr, "Writing into app \"%s\" (%s).\n", app, writeDescribe(sources))
+		_, _ = fmt.Fprintf(w.d.Stderr, "Writing into app \"%s\" (%s).\n", app, writeDescribe(sources))
 	}
 	for _, k := range keys {
 		if h := envset.Holder(sources, k, w.kind, app); h != "" {
@@ -81,23 +81,23 @@ func runWrite(ctx context.Context, w *writeReq) error {
 				return Failure("reading answer: %v", err)
 			}
 			if !ok {
-				fmt.Fprintln(w.d.Stdout, "Nothing written.")
+				_, _ = fmt.Fprintln(w.d.Stdout, "Nothing written.")
 				sug, err := naming.Suggest(ctx, w.name, w.appExists)
 				if err != nil {
 					return Failure("suggesting a name: %v", err)
 				}
-				fmt.Fprintf(w.d.Stdout, "If you meant a new app, \"%s\" is unused.\n", sug)
+				_, _ = fmt.Fprintf(w.d.Stdout, "If you meant a new app, \"%s\" is unused.\n", sug)
 				return nil
 			}
 		}
 	}
 
 	if w.dryRun {
-		fmt.Fprintf(w.d.Stdout, "%s %s:\n", w.kind, app)
+		_, _ = fmt.Fprintf(w.d.Stdout, "%s %s:\n", w.kind, app)
 		for _, k := range keys {
-			fmt.Fprintf(w.d.Stdout, "  %s %s\n", writeMarks[states[k]], k)
+			_, _ = fmt.Fprintf(w.d.Stdout, "  %s %s\n", writeMarks[states[k]], k)
 		}
-		fmt.Fprintln(w.d.Stdout, "(dry run, nothing written)")
+		_, _ = fmt.Fprintln(w.d.Stdout, "(dry run, nothing written)")
 		return nil
 	}
 
@@ -123,7 +123,7 @@ func runWrite(ctx context.Context, w *writeReq) error {
 		}
 	}
 	if len(data) == 0 {
-		fmt.Fprintf(w.d.Stdout, "Nothing to change in %s %s.\n", w.kind, app)
+		_, _ = fmt.Fprintf(w.d.Stdout, "Nothing to change in %s %s.\n", w.kind, app)
 		return nil
 	}
 
@@ -132,11 +132,11 @@ func runWrite(ctx context.Context, w *writeReq) error {
 		return Failure("writing %s %s: %v", w.kind, app, err)
 	}
 	if created {
-		fmt.Fprintf(w.d.Stdout, "Created %s %s.\n", w.kind, app)
+		_, _ = fmt.Fprintf(w.d.Stdout, "Created %s %s.\n", w.kind, app)
 	}
-	fmt.Fprintf(w.d.Stdout, "Set %s in %s %s (%s).\n", writeKeyCount(added+changed), w.kind, app, writeTally(added, changed, unchanged))
+	_, _ = fmt.Fprintf(w.d.Stdout, "Set %s in %s %s (%s).\n", writeKeyCount(added+changed), w.kind, app, writeTally(added, changed, unchanged))
 	if renamed {
-		fmt.Fprintf(w.d.Stderr, "Run it with: datumctl env %s -- CMD\n", app)
+		_, _ = fmt.Fprintf(w.d.Stderr, "Run it with: datumctl env %s -- CMD\n", app)
 	}
 	return nil
 }
@@ -149,15 +149,17 @@ func (w *writeReq) chooseName(ctx context.Context) (string, []envset.Source, err
 	if err != nil {
 		return "", nil, Failure("suggesting a name: %v", err)
 	}
-	fmt.Fprintf(w.d.Stderr, "No app named \"%s\". Short names collide easily.\n", w.name)
-	ans, err := w.d.Prompt.Line(fmt.Sprintf("Use \"%s\"? [Y] yes  [k] keep \"%s\"  [o] other name: ", sug, w.name))
+	_, _ = fmt.Fprintf(w.d.Stderr, "No app named \"%s\". Short names collide easily.\n", w.name)
+	// Enter keeps the name as typed: a new app is never created under a name
+	// the person did not type or explicitly accept.
+	ans, err := w.d.Prompt.Line(fmt.Sprintf("Use \"%s\" instead? [y] use it  [N] keep \"%s\"  [o] other name: ", sug, w.name))
 	if err != nil {
 		return "", nil, Failure("reading answer: %v", err)
 	}
 	switch strings.ToLower(strings.TrimSpace(ans)) {
-	case "", "y", "yes":
+	case "y", "yes":
 		return sug, nil, nil
-	case "k":
+	case "", "n", "no", "k":
 		return w.name, nil, nil
 	case "o":
 		other, err := w.d.Prompt.Line("App name: ")
