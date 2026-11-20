@@ -270,6 +270,22 @@ Through `datumctl` itself (installed with `go install`, then
 the subcommand, plugin exit codes 100 and 111 reach the shell, and the child's
 own exit status does too.
 
+On Windows, in CI on every push (`.github/workflows/e2e.yml`): `datumctl` is
+installed, logs in as the `env-ci` service account on staging, and runs
+`datumctl env` in its own app, `ci-<run id>-<attempt>`, which is always deleted
+at the end. `set`, a Secret from stdin, `list` masking, `run` (the child sees
+the app's values and no `DATUM_*` variable), the child's exit status coming
+back through `datumctl`, `import` with the blank-value report, `unset`, and
+the `--shell` and `--yes` refusals all pass, under PowerShell 7 and Windows
+PowerShell 5.1. In PowerShell, `--` reaches `datumctl` when it is called
+directly; a PowerShell function drops `--` as its own end-of-parameters
+marker. The service account holds `editor` on the staging project, the
+smallest assignable role that can write ConfigMaps and Secrets; its key
+expires 2026-12-20.
+
+Not verified on Windows: the interactive prompts and Ctrl-C, which need a
+console.
+
 ## Open questions
 
 - **Protecting a new app name.** `set` on an existing app writes into it. A
