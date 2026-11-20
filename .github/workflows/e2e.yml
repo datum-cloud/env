@@ -95,13 +95,18 @@ jobs:
           if ($list -match "s3cret") { throw "list printed a Secret value" }
           "ok: list shows config and masks the secret"
 
+          # run is called directly, not through Env-Cmd: PowerShell takes "--"
+          # as its own end-of-parameters marker when calling a function and
+          # drops it, but passes it to a native command. Calling datumctl
+          # directly is also what a person types.
+          #
           # The child checks its own environment: both values arrived and no
           # DATUM_ variable leaked. Exit 3 means every check passed, and also
           # proves the status comes back through the plugin and datumctl.
-          Env-Cmd $app -- cmd /c "(if defined DATUM_SESSION exit 1) & (if defined DATUM_API_HOST exit 1) & (if not %PORT%==8080 exit 2) & (if %TOKEN%==s3cret-from-ci exit 3) & exit 4"
+          datumctl env --project $env:PROJECT $app -- cmd /c "(if defined DATUM_SESSION exit 1) & (if defined DATUM_API_HOST exit 1) & (if not %PORT%==8080 exit 2) & (if %TOKEN%==s3cret-from-ci exit 3) & exit 4"
           Expect 3 "run a child with the app's environment"
 
-          Env-Cmd $app -- cmd /c "exit 7"
+          datumctl env --project $env:PROJECT $app -- cmd /c "exit 7"
           Expect 7 "pass the child's exit status through"
 
           $envFile = Join-Path $env:RUNNER_TEMP "app.env"
@@ -120,6 +125,17 @@ jobs:
           Env-Cmd set $app PORT=9090
           Expect 100 "refuse a change without --yes"
           $global:LASTEXITCODE = 0
+
+      # Windows PowerShell 5.1 is still the default shell on many Windows
+      # machines. Check that it, too, passes "--" and the child's status.
+      - name: Run under Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $app = "ci-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          datumctl env --project $env:PROJECT $app -- cmd /c "(if %PORT%==8080 exit 5) & exit 6"
+          if ($LASTEXITCODE -ne 5) { throw "run under Windows PowerShell 5.1 exited $LASTEXITCODE, want 5" }
+          "ok: Windows PowerShell 5.1 passes -- and the child's status"
+          exit 0
 
       - name: Delete the app
         if: always()
