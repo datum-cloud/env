@@ -1,0 +1,129 @@
+name: End-to-end
+
+# Runs datumctl env through datumctl against the staging API on Windows, the
+# one platform where run starts the child as a subprocess. Each run works in
+# its own app, ci-<run id>-<attempt>, so runs never collide with each other or
+# with other apps in the project, and the app is always deleted at the end.
+#
+# The env-ci service account holds the editor role on the staging project
+# drewr-yh8cy8; its key, which expires, is the DATUM_STAGING_CREDENTIALS
+# secret. Pushes only: a pull request from a fork gets no secrets, and a
+# pull_request trigger would run the same commit twice.
+
+on:
+  push:
+  workflow_dispatch:
+
+env:
+  DATUMCTL_VERSION: v0.25.0
+  DATUM_AUTH_HOST: auth.staging.env.datum.net
+  PROJECT: drewr-yh8cy8
+
+jobs:
+  windows:
+    name: datumctl env on Windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install datumctl
+        run: |
+          $v = $env:DATUMCTL_VERSION
+          $zip = "datumctl_Windows_x86_64.zip"
+          $base = "https://github.com/datum-cloud/datumctl/releases/download/$v"
+          $dir = Join-Path $env:RUNNER_TEMP "bin"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Invoke-WebRequest "$base/$zip" -OutFile "$env:RUNNER_TEMP/$zip"
+          Invoke-WebRequest "$base/datumctl_$($v.TrimStart('v'))_checksums.txt" -OutFile "$env:RUNNER_TEMP/checksums.txt"
+          $want = (Select-String -Path "$env:RUNNER_TEMP/checksums.txt" -Pattern " $zip$").Line.Split(" ")[0]
+          $got = (Get-FileHash "$env:RUNNER_TEMP/$zip" -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $want) { throw "checksum mismatch for $zip" }
+          Expand-Archive "$env:RUNNER_TEMP/$zip" -DestinationPath $dir -Force
+          $dir | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - name: Build and trust the plugin
+        run: |
+          go build -o "$env:RUNNER_TEMP/bin/datumctl-env.exe" ./cmd/datumctl-env
+          datumctl plugin trust env
+          if ($LASTEXITCODE -ne 0) { throw "plugin trust exited $LASTEXITCODE" }
+
+      - name: Log in as the env-ci service account
+        env:
+          CREDENTIALS: ${{ secrets.DATUM_STAGING_CREDENTIALS }}
+        run: |
+          if (-not $env:CREDENTIALS) { throw "DATUM_STAGING_CREDENTIALS is not set" }
+          $file = Join-Path $env:RUNNER_TEMP "credentials.json"
+          [IO.File]::WriteAllText($file, $env:CREDENTIALS)
+          try {
+            datumctl login --credentials $file --hostname $env:DATUM_AUTH_HOST --project $env:PROJECT
+            if ($LASTEXITCODE -ne 0) { throw "login exited $LASTEXITCODE" }
+          } finally {
+            Remove-Item -Force $file
+          }
+
+      - name: Exercise datumctl env
+        run: |
+          $app = "ci-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          "app $app"
+          # $input forwards any pipeline input to datumctl; a function does not do
+          # that on its own.
+          function Env-Cmd { $input | datumctl env --project $env:PROJECT @args }
+          function Expect([int]$code, [string]$what) {
+            if ($LASTEXITCODE -ne $code) { throw "$what exited $LASTEXITCODE, want $code" }
+            "ok: $what"
+          }
+
+          Env-Cmd set $app PORT=8080
+          Expect 0 "set a ConfigMap key"
+
+          "s3cret-from-ci" | Env-Cmd set --secret $app TOKEN
+          Expect 0 "set a Secret key from stdin"
+
+          $list = (Env-Cmd list $app) -join "`n"
+          Expect 0 "list"
+          if ($list -notmatch "PORT=8080") { throw "list is missing PORT=8080:`n$list" }
+          if ($list -notmatch "TOKEN=\*\*\*\*\*") { throw "list does not mask TOKEN:`n$list" }
+          if ($list -match "s3cret") { throw "list printed a Secret value" }
+          "ok: list shows config and masks the secret"
+
+          # The child checks its own environment: both values arrived and no
+          # DATUM_ variable leaked. Exit 3 means every check passed, and also
+          # proves the status comes back through the plugin and datumctl.
+          Env-Cmd $app -- cmd /c "(if defined DATUM_SESSION exit 1) & (if defined DATUM_API_HOST exit 1) & (if not %PORT%==8080 exit 2) & (if %TOKEN%==s3cret-from-ci exit 3) & exit 4"
+          Expect 3 "run a child with the app's environment"
+
+          Env-Cmd $app -- cmd /c "exit 7"
+          Expect 7 "pass the child's exit status through"
+
+          $envFile = Join-Path $env:RUNNER_TEMP "app.env"
+          "REGION=us # comment`nLOG_FILE=`n" | Out-File -Encoding ascii -NoNewline $envFile
+          $report = (Env-Cmd import $app -f $envFile) -join "`n"
+          Expect 0 "import"
+          if ($report -notmatch "line 2\s+LOG_FILE") { throw "import report is missing the blank LOG_FILE:`n$report" }
+          "ok: import skipped and reported the blank value"
+
+          Env-Cmd unset $app REGION
+          Expect 0 "unset"
+
+          Env-Cmd import --shell $app -f $envFile 2>&1 | Out-Null
+          Expect 100 "refuse --shell on Windows"
+
+          Env-Cmd set $app PORT=9090
+          Expect 100 "refuse a change without --yes"
+          $global:LASTEXITCODE = 0
+
+      - name: Delete the app
+        if: always()
+        run: |
+          $app = "ci-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          datumctl delete configmap,secret $app --project $env:PROJECT --ignore-not-found
+          exit 0
