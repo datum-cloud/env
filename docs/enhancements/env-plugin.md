@@ -152,14 +152,26 @@ anything is written:
 - **Errors name a line number and never the line's text.** A malformed line is
   often a pasted secret, and errors go to stderr, which is often a CI log.
 
-- **A pasted base64 line is refused.** A base64 line ending in `=` parses as
-  a key with an empty value, and key names are printed. So an unquoted empty
-  value is refused when its key looks like encoded data: at least 16
-  characters, no underscore, and upper case, lower case and digits all
-  present. The key is not named in the error. A real empty value with such a
-  name can be written `KEY=""`. `--shell` refuses the same shape. A base64
-  line shorter than 16 characters still imports as a key, so check
-  `--dry-run` output before importing a file you did not write.
+- **Blank values are not imported, and every one is reported.** An unquoted
+  value that is empty or made only of `=` is skipped: `KEY=`, and also the
+  lines a pasted base64 block produces, since one ending in `=` or `==`
+  parses as a key whose value is `""` or `=`. Write `KEY=""` or `KEY="="` for
+  a real empty or `=` value. After the import, a report lists each skipped
+  line:
+
+  ```
+  Not imported, blank value (2):
+    line 4   LOG_FILE
+    line 9   c2Vj… (46 characters, looks like base64)
+  ```
+
+  A name is shown in full unless its line (`name=` or `name==`) decodes as
+  standard or URL-safe base64. Then it may be a pasted secret, so only its
+  first 4 characters and its length are shown. Many real names decode by
+  chance (`KEY=` does), so decoding only decides how a name is shown, never
+  whether the import fails. A line with `=` in the middle, such as a pasted
+  URL, splits into an invalid key and fails with its line number. A line with
+  no `=` at all fails the same way.
 
 ### `--shell`
 
@@ -178,6 +190,10 @@ way direnv reads an `.envrc`:
 3. A variable whose value differs between the two dumps is imported. Variables
    bash manages (`PWD`, `OLDPWD`, `SHLVL`, `_`) are left out. A variable the
    file unsets, or sets to the value it already had, is not imported.
+4. A variable whose value is empty or made only of `=` is not imported and is
+   listed in the same blank-value report, without line numbers. In bash
+   `KEY=` and `KEY=""` are the same, so under `--shell` every empty value is
+   reported, not imported.
 
 The file's output is discarded, and bash's error text is never shown, because
 bash quotes the offending line. `set -e` stops at the first failing command,

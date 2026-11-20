@@ -95,6 +95,10 @@ datumctl env import --secret --shell web -f app.env
 datumctl env set --secret web TLS_KEY < key.pem
 ```
 
+Import skips blank values (`KEY=`, or only `=`) and lists every one it skipped
+after the import, so a pasted base64 line never becomes a key unnoticed. Write
+`KEY=""` to import a real empty value.
+
 `import --shell` runs the file as code, with your permissions, so use it only
 on files you trust. Its output and error text are never shown; a failure names
 the line number. It needs bash.
