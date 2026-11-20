@@ -27,6 +27,12 @@ func (p *TermPrompter) Interactive() bool {
 	return term.IsTerminal(int(p.In.Fd())) && term.IsTerminal(int(p.ErrOut.Fd()))
 }
 
+// SecretInput reports whether stdin is a terminal, so Secret reads without
+// echo even when stderr is redirected.
+func (p *TermPrompter) SecretInput() bool {
+	return term.IsTerminal(int(p.In.Fd()))
+}
+
 // Line writes q to ErrOut and reads one line from In, without its newline.
 func (p *TermPrompter) Line(q string) (string, error) {
 	if _, err := io.WriteString(p.ErrOut, q); err != nil {

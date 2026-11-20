@@ -46,7 +46,7 @@ or from stdin when there is no terminal (then exactly one KEY).`,
 					seen[arg] = true
 					keys = append(keys, arg)
 				}
-				if !dryRun && !d.Prompt.Interactive() && len(keys) > 1 {
+				if !dryRun && !d.Prompt.SecretInput() && len(keys) > 1 {
 					return Usage("without a terminal, set --secret reads one value from stdin; give one KEY")
 				}
 			} else {
@@ -93,12 +93,16 @@ or from stdin when there is no terminal (then exactly one KEY).`,
 	return cmd
 }
 
-// readSecretValues reads a value for each key: from a no-echo prompt at a
-// terminal, otherwise the single key's value from stdin with one trailing
-// newline removed. Errors never contain a value.
+// maxSecretValue caps a value read from stdin at the API's Secret size limit.
+const maxSecretValue = 1 << 20
+
+// readSecretValues reads a value for each key: from a no-echo prompt when
+// stdin is a terminal (even if stderr is redirected), otherwise the single
+// key's value from stdin, capped at maxSecretValue, with one trailing newline
+// removed. Errors never contain a value.
 func readSecretValues(d *Deps, keys []string) (map[string]string, error) {
 	out := make(map[string]string, len(keys))
-	if d.Prompt.Interactive() {
+	if d.Prompt.SecretInput() {
 		for _, k := range keys {
 			v, err := d.Prompt.Secret(k + ": ")
 			if err != nil {
@@ -114,7 +118,9 @@ func readSecretValues(d *Deps, keys []string) (map[string]string, error) {
 	if len(keys) != 1 {
 		return nil, Usage("without a terminal, set --secret reads one value from stdin; give one KEY")
 	}
-	b, err := io.ReadAll(d.Stdin)
+	// Read past the cap by the longest newline, so a value of exactly the cap
+	// plus "\r\n" is accepted and anything longer is not.
+	b, err := io.ReadAll(io.LimitReader(d.Stdin, maxSecretValue+3))
 	if err != nil {
 		return nil, Failure("reading stdin: %v", err)
 	}
@@ -124,6 +130,9 @@ func readSecretValues(d *Deps, keys []string) (map[string]string, error) {
 		v = v[:len(v)-2]
 	case strings.HasSuffix(v, "\n"):
 		v = v[:len(v)-1]
+	}
+	if len(v) > maxSecretValue {
+		return nil, Failure("%s: value is larger than 1 MiB, the Secret size limit", keys[0])
 	}
 	if err := validSecretValue(v); err != nil {
 		return nil, Failure("%s: %v", keys[0], err)

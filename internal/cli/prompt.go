@@ -5,8 +5,13 @@ import "fmt"
 // Prompter asks the user questions. Prompts go to stderr.
 type Prompter interface {
 	// Interactive reports whether a person can answer: stdin and stderr are
-	// both terminals. When false, commands must not call the other methods.
+	// both terminals. When false, commands must not call Line or Confirm.
 	Interactive() bool
+	// SecretInput reports whether Secret can read from a terminal without
+	// echo: stdin is a terminal, whatever stderr is. A command that reads a
+	// secret value from a terminal must use Secret, never plain stdin, or the
+	// value is echoed as it is typed.
+	SecretInput() bool
 	// Line shows question and returns the answer without its newline.
 	Line(question string) (string, error)
 	// Secret shows prompt and reads a line without echoing it.
@@ -20,6 +25,9 @@ type Prompter interface {
 // Confirms in order and records every question in Asked.
 type Scripted struct {
 	IsInteractive bool
+	// StdinTerminal makes SecretInput true even when IsInteractive is false,
+	// as when stderr is redirected at a terminal.
+	StdinTerminal bool
 	Lines         []string
 	Secrets       []string
 	Confirms      []bool
@@ -27,6 +35,8 @@ type Scripted struct {
 }
 
 func (s *Scripted) Interactive() bool { return s.IsInteractive }
+
+func (s *Scripted) SecretInput() bool { return s.IsInteractive || s.StdinTerminal }
 
 func (s *Scripted) Line(q string) (string, error) {
 	s.Asked = append(s.Asked, q)

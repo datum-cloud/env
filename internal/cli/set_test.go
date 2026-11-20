@@ -408,3 +408,39 @@ func TestSetSecretEmptyValueRefused(t *testing.T) {
 		})
 	}
 }
+
+// At a terminal with stderr redirected, the value must come from the no-echo
+// prompt, never from plain stdin, which would echo it as it is typed.
+func TestSetSecretStdinTerminalUsesNoEcho(t *testing.T) {
+	e := newTestEnv(t)
+	e.Prompt.StdinTerminal = true
+	e.Prompt.Secrets = []string{"s3cr3t-VALUE", "s3cr3t-OTHER"}
+	e.Stdin = strings.NewReader("from-plain-stdin\n")
+	if err := e.run("set", "--secret", "web", "A", "B"); err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	got := e.Fake.Objects[envset.Secret]["web"].Data
+	if got["A"] != "s3cr3t-VALUE" || got["B"] != "s3cr3t-OTHER" {
+		t.Fatalf("values not read through the no-echo prompt: %v", got)
+	}
+	e.assertNoValue(nil, "s3cr3t-VALUE")
+}
+
+func TestSetSecretStdinCapped(t *testing.T) {
+	e := newTestEnv(t)
+	e.Stdin = strings.NewReader(strings.Repeat("x", maxSecretValue+1))
+	err := e.run("set", "--secret", "web", "BIG")
+	assertCode(t, err, ExitFailure)
+	if !strings.Contains(err.Error(), "BIG: value is larger than 1 MiB") {
+		t.Fatalf("error = %v", err)
+	}
+	if _, ok := e.Fake.Objects[envset.Secret]["web"]; ok {
+		t.Fatal("oversized value was written")
+	}
+
+	e = newTestEnv(t)
+	e.Stdin = strings.NewReader(strings.Repeat("x", maxSecretValue) + "\n")
+	if err := e.run("set", "--secret", "web", "MAX"); err != nil {
+		t.Fatalf("value at the cap: %v", err)
+	}
+}
