@@ -2,11 +2,12 @@ package cli
 
 import (
 	"context"
-	"go.datum.net/env/internal/shellenv"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.datum.net/env/internal/shellenv"
 
 	"go.datum.net/env/internal/envset"
 )
@@ -254,6 +255,20 @@ func TestImportShellReservedKeyRefused(t *testing.T) {
 		return map[string]string{"DATUM_TOKEN": "x", "A": "1"}, nil
 	}
 	assertCode(t, e.run("import", "web", "--shell", "-f", "app.env"), ExitFailure)
+	if len(e.Fake.Objects[envset.ConfigMap]) != 0 {
+		t.Fatal("something was written")
+	}
+}
+
+func TestImportShellRefusesEncodedLookingEmptyVariable(t *testing.T) {
+	const name = "c2VjcmV0LWJhc2U2NC1ib2R5PT0"
+	e := newTestEnv(t)
+	e.ShellEnv = func(context.Context, string) (map[string]string, error) {
+		return map[string]string{"PORT": "1", name: ""}, nil
+	}
+	err := e.run("import", "--shell", "web", "-f", "app.env")
+	assertCode(t, err, ExitFailure)
+	e.assertNoValue(err, name)
 	if len(e.Fake.Objects[envset.ConfigMap]) != 0 {
 		t.Fatal("something was written")
 	}

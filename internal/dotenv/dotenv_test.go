@@ -106,6 +106,11 @@ func TestParse(t *testing.T) {
 			want:  map[string]string{"A": "x#y", "B": "#z"},
 		},
 		{
+			name:  "quoted empty value accepts an encoded-looking key",
+			input: "c2VjcmV0LWJhc2U2NC1ib2R5PT0=\"\"\n",
+			want:  map[string]string{"c2VjcmV0LWJhc2U2NC1ib2R5PT0": ""},
+		},
+		{
 			name:  "comment right after the equals gives an empty value",
 			input: "A= # note\n",
 			want:  map[string]string{"A": ""},
@@ -152,6 +157,7 @@ func TestParseErrors(t *testing.T) {
 		{name: "unclosed double quote", input: `A="x` + "\n", wantErr: "line 1: quote is not closed on the same line (for a multi-line value, import with --shell)"},
 		{name: "unclosed single quote", input: `A='x"` + "\n", wantErr: "line 1: quote is not closed on the same line (for a multi-line value, import with --shell)"},
 		{name: "lone quote", input: `A="` + "\n", wantErr: "line 1: quote is not closed on the same line (for a multi-line value, import with --shell)"},
+		{name: "pasted base64 line ending in =", input: "A=1\nc2VjcmV0LWJhc2U2NC1ib2R5PT0=\n", wantErr: `line 2: looks like pasted encoded data, not KEY=VALUE (for a real empty value write KEY="")`},
 		{name: "text after closing quote", input: `A="a\"c"` + "\n", wantErr: "line 1: unexpected text after the closing quote"},
 	}
 	for _, tt := range tests {
@@ -318,6 +324,7 @@ func TestParseErrorsContainNoLineText(t *testing.T) {
 		{"invalid key holding the secret", b64 + "+=x\n", b64},
 		{"duplicate secret-looking key", "c2VjcmV0=1\nc2VjcmV0=2\n", "c2VjcmV0"},
 		{"text after quote", `A="ok"` + b64 + "\n", b64},
+		{"bare base64 line", "A=1\nc2VjcmV0LWJhc2U2NC1ib2R5PT0=\n", "c2VjcmV0"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

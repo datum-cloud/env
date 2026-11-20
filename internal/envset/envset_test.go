@@ -507,3 +507,19 @@ func TestNoValueInErrors(t *testing.T) {
 		t.Errorf("ValidValue error leaks value: %v", err)
 	}
 }
+
+func TestLooksEncoded(t *testing.T) {
+	for key, want := range map[string]bool{
+		"c2VjcmV0LWJhc2U2NC1ib2R5LWxpbmUtd2l0aC1wYWRkaW5nPT0": true,
+		"MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC": true,
+		"DATABASE_URL":       false,
+		"MyServiceApiKey":    false, // no digit
+		"lowercaseonly12345": false, // no upper case
+		"Ab1":                false, // too short
+		"Abcdefgh1234567_X":  false, // underscore
+	} {
+		if got := LooksEncoded(key); got != want {
+			t.Errorf("LooksEncoded(%q) = %v, want %v", key, got, want)
+		}
+	}
+}

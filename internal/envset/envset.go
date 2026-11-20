@@ -66,6 +66,29 @@ func ValidValue(v string) error {
 	return nil
 }
 
+// LooksEncoded reports whether key looks like a fragment of base64 or other
+// encoded data rather than a variable name: at least 16 characters, no
+// underscore, and upper case, lower case and digits all present. A pasted
+// base64 line ending in "=" parses as a key of that shape with an empty value,
+// and key names are printed, so callers refuse it without naming it.
+func LooksEncoded(key string) bool {
+	if len(key) < 16 || strings.Contains(key, "_") {
+		return false
+	}
+	var upper, lower, digit bool
+	for _, r := range key {
+		switch {
+		case r >= 'A' && r <= 'Z':
+			upper = true
+		case r >= 'a' && r <= 'z':
+			lower = true
+		case r >= '0' && r <= '9':
+			digit = true
+		}
+	}
+	return upper && lower && digit
+}
+
 // Sort returns a copy of sources ordered ConfigMaps first, then Secrets, each
 // group sorted by Name.
 func Sort(sources []Source) []Source {

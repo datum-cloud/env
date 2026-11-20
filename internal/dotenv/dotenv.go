@@ -27,6 +27,8 @@ import (
 //     '#' comment may follow
 //   - an unquoted VALUE ends at the first '#' preceded by a space or tab, and
 //     is trimmed of surrounding spaces ("A=x # note" is "x"; "A=x#y" is "x#y")
+//   - an unquoted empty VALUE whose key envset.LooksEncoded is refused: it is
+//     almost always a pasted base64 line ending in '='; KEY="" is accepted
 //
 // Every error names a line number and never the line's text: a line with no
 // '=', an empty or invalid key, an unclosed quote, text after a closing quote,
@@ -107,7 +109,11 @@ func parseLine(line string) (key, value string, skip bool, problem string) {
 			break
 		}
 	}
-	return key, strings.TrimSpace(raw), false, ""
+	value = strings.TrimSpace(raw)
+	if value == "" && envset.LooksEncoded(key) {
+		return "", "", false, `looks like pasted encoded data, not KEY=VALUE (for a real empty value write KEY="")`
+	}
+	return key, value, false, ""
 }
 
 // ReadEnvdir reads a daemontools envdir: each regular file whose name does not

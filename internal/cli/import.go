@@ -54,6 +54,14 @@ are never shown; a failure names the line number only.`,
 				if err != nil {
 					return Failure("running %s: %v", file, err)
 				}
+				// A pasted base64 line ending in "=" is an assignment in
+				// shell. The variable's name is the secret, so it is never
+				// named here.
+				for k, v := range data {
+					if v == "" && envset.LooksEncoded(k) {
+						return Failure("%s sets an empty variable whose name looks like encoded data, usually a pasted line; nothing was imported", file)
+					}
+				}
 			} else if hasFile {
 				src = file
 				if file == "-" {
@@ -64,7 +72,7 @@ are never shown; a failure names the line number only.`,
 					if oerr != nil {
 						return Failure("reading %s: %v", file, oerr)
 					}
-					defer f.Close()
+					defer func() { _ = f.Close() }()
 					data, err = dotenv.Parse(f)
 				}
 			} else {
