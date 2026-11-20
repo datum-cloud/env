@@ -66,6 +66,9 @@ type Deps struct {
 	LookPath func(file string) (string, error)
 	// Exec replaces the process (syscall.Exec). It returns only on failure.
 	Exec func(path string, argv []string, env []string) error
+	// ShellEnv runs a file in bash and returns the variables it sets
+	// (ShellEnv in shell.go). Its errors never hold the shell's output.
+	ShellEnv func(ctx context.Context, path string) (map[string]string, error)
 }
 
 // NewRoot returns the `env` root command. `datumctl env NAME -- CHILD...` runs

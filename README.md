@@ -87,7 +87,17 @@ datumctl env convert-to-secret web LOG_LEVEL
 # Import a .env file or an envdir
 datumctl env import web -f .env
 datumctl env import --secret web --from-envdir ./secrets
+
+# Run a file in bash and import what it sets: any shell syntax, multi-line values
+datumctl env import --secret --shell web -f app.env
+
+# Store a certificate or key; values may span lines
+datumctl env set --secret web TLS_KEY < key.pem
 ```
+
+`import --shell` runs the file as code, with your permissions, so use it only
+on files you trust. Its output and error text are never shown; a failure names
+the line number. It needs bash.
 
 `datumctl env run web -- ./server` is the same as the bare form. Use it when an
 app name would collide with a subcommand.

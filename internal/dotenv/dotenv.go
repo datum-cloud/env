@@ -22,7 +22,7 @@ import (
 //   - KEY=VALUE splits on the first '='; KEY is trimmed of spaces and must pass
 //     envset.ValidKey
 //   - a VALUE that starts with a single or double quote must end with the same
-//     quote on the same line; the quotes are removed and nothing inside is
+//     quote on the same line (multi-line values come in through --shell); the quotes are removed and nothing inside is
 //     changed (no escape processing); after the closing quote only spaces or a
 //     '#' comment may follow
 //   - an unquoted VALUE ends at the first '#' preceded by a space or tab, and
@@ -93,7 +93,7 @@ func parseLine(line string) (key, value string, skip bool, problem string) {
 	if raw != "" && (raw[0] == '"' || raw[0] == '\'') {
 		end := strings.IndexByte(raw[1:], raw[0])
 		if end < 0 {
-			return "", "", false, "quote is not closed on the same line (multi-line values are not supported)"
+			return "", "", false, "quote is not closed on the same line (for a multi-line value, import with --shell)"
 		}
 		rest := strings.TrimLeft(raw[end+2:], " \t")
 		if rest != "" && rest[0] != '#' {

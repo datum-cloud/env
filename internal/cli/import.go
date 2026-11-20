@@ -13,14 +13,20 @@ import (
 
 // newImportCmd returns `import [--secret] [--yes] [--dry-run] NAME (-f FILE | --from-envdir DIR)`.
 func newImportCmd(d *Deps) *cobra.Command {
-	var secret, yes, dryRun bool
+	var secret, yes, dryRun, shell bool
 	var file, envdir string
 	cmd := &cobra.Command{
-		Use:   "import [--secret] [--yes] [--dry-run] NAME (-f FILE | --from-envdir DIR)",
+		Use:   "import [--secret] [--yes] [--dry-run] NAME (-f FILE | --from-envdir DIR | --shell -f FILE)",
 		Short: "Import keys from a .env file or an envdir into an app",
 		Long: `Import keys from a .env file (-f, "-" for stdin) or a daemontools envdir
 (--from-envdir) into app NAME. The whole file is checked before anything is
-written. With --secret the keys go into Secret NAME.`,
+written. With --secret the keys go into Secret NAME.
+
+With --shell, FILE is run in bash and every variable it sets is imported, so
+any shell syntax works, including multi-line values. The file is code: it runs
+with your permissions, so only use --shell on files you trust. bash starts with
+only PATH, HOME, USER, LOGNAME, LANG and TMPDIR, and its output and error text
+are never shown; a failure names the line number only.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {
@@ -31,6 +37,9 @@ written. With --secret the keys go into Secret NAME.`,
 			if hasFile == hasDir {
 				return Usage("give exactly one of -f FILE or --from-envdir DIR")
 			}
+			if shell && (!hasFile || file == "-") {
+				return Usage("--shell needs -f FILE, a file on disk; it cannot read stdin or an envdir")
+			}
 			name := args[0]
 			if err := naming.Valid(name); err != nil {
 				return Usage("%v", err)
@@ -39,7 +48,13 @@ written. With --secret the keys go into Secret NAME.`,
 			var data map[string]string
 			var src string
 			var err error
-			if hasFile {
+			if shell {
+				src = file
+				data, err = d.ShellEnv(cmd.Context(), file)
+				if err != nil {
+					return Failure("running %s: %v", file, err)
+				}
+			} else if hasFile {
 				src = file
 				if file == "-" {
 					src = "stdin"
@@ -94,6 +109,7 @@ written. With --secret the keys go into Secret NAME.`,
 	cmd.Flags().StringVarP(&file, "file", "f", "", `.env file to import, or "-" for stdin`)
 	cmd.Flags().StringVar(&envdir, "from-envdir", "", "daemontools envdir to import")
 	cmd.Flags().BoolVar(&secret, "secret", false, "write to the app's Secret")
+	cmd.Flags().BoolVar(&shell, "shell", false, "run FILE in bash and import the variables it sets (runs the file as code)")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "change keys that already have a value without asking")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would change; write nothing")
 	return cmd

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"go.datum.net/env/internal/shellenv"
 	"os"
 	"path/filepath"
 	"strings"
@@ -189,5 +191,70 @@ func TestImportBadLineNeverQuoted(t *testing.T) {
 				t.Fatal("something was written")
 			}
 		})
+	}
+}
+
+func TestImportShell(t *testing.T) {
+	const pem = "-----BEGIN PRIVATE KEY-----\ns3cr3t-VALUE\n-----END PRIVATE KEY-----"
+	e := newTestEnv(t)
+	var ranPath string
+	e.ShellEnv = func(_ context.Context, path string) (map[string]string, error) {
+		ranPath = path
+		return map[string]string{"TLS_KEY": pem, "PORT": "8080"}, nil
+	}
+	if err := e.run("import", "--secret", "--shell", "web", "-f", "app.env"); err != nil {
+		t.Fatalf("import --shell: %v", err)
+	}
+	if ranPath != "app.env" {
+		t.Fatalf("ran %q, want app.env", ranPath)
+	}
+	got := e.Fake.Objects[envset.Secret]["web"].Data
+	if got["TLS_KEY"] != pem || got["PORT"] != "8080" {
+		t.Fatalf("stored %q", got)
+	}
+	e.assertNoValue(nil, "s3cr3t-VALUE")
+}
+
+func TestImportShellFailureNamesLineOnly(t *testing.T) {
+	e := newTestEnv(t)
+	e.ShellEnv = func(context.Context, string) (map[string]string, error) {
+		return nil, &shellenv.Error{Line: 2, Status: 127}
+	}
+	err := e.run("import", "--shell", "web", "-f", "app.env")
+	assertCode(t, err, ExitFailure)
+	want := "running app.env: the file stopped at line 2 (exit status 127)"
+	if !strings.Contains(err.Error(), want) {
+		t.Fatalf("error = %v, want it to contain %q", err, want)
+	}
+	if len(e.Fake.Objects[envset.ConfigMap]) != 0 {
+		t.Fatal("something was written")
+	}
+}
+
+func TestImportShellUsage(t *testing.T) {
+	for name, args := range map[string][]string{
+		"stdin":  {"import", "--shell", "web", "-f", "-"},
+		"envdir": {"import", "--shell", "web", "--from-envdir", "dir"},
+		"no -f":  {"import", "--shell", "web"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newTestEnv(t)
+			e.ShellEnv = func(context.Context, string) (map[string]string, error) {
+				t.Fatal("the shell ran")
+				return nil, nil
+			}
+			assertCode(t, e.run(args...), ExitUsage)
+		})
+	}
+}
+
+func TestImportShellReservedKeyRefused(t *testing.T) {
+	e := newTestEnv(t)
+	e.ShellEnv = func(context.Context, string) (map[string]string, error) {
+		return map[string]string{"DATUM_TOKEN": "x", "A": "1"}, nil
+	}
+	assertCode(t, e.run("import", "web", "--shell", "-f", "app.env"), ExitFailure)
+	if len(e.Fake.Objects[envset.ConfigMap]) != 0 {
+		t.Fatal("something was written")
 	}
 }

@@ -56,6 +56,7 @@ datumctl env convert-to-secret NAME KEY...       # move KEYs from ConfigMap NAME
 datumctl env unset  [--secret] NAME KEY...
 datumctl env list   [NAME] [--keys-only]          # apps, or one app's objects and keys
 datumctl env import [--secret] NAME (-f FILE | --from-envdir DIR)
+datumctl env import [--secret] --shell NAME -f FILE   # run FILE in bash, import what it sets
 ```
 
 An app exists once it has a labelled object. There is no separate create
@@ -130,10 +131,10 @@ anything is written:
 - Blank lines and lines starting with `#` are skipped; a leading `export ` is
   dropped.
 - `KEY=VALUE` splits on the first `=`. The key must be a valid variable name.
-- A value that opens a quote must close it on the same line. Multi-line values
-  are not supported, so a pasted PEM block fails on its first line instead of
-  its body lines being read as keys. Only a `#` comment may follow the closing
-  quote. There is no escape processing.
+- A value that opens a quote must close it on the same line, so a pasted PEM
+  block fails on its first line instead of its body lines being read as keys.
+  Only a `#` comment may follow the closing quote. There is no escape
+  processing. For multi-line values, use `--shell`.
 - An unquoted value ends at a `#` that follows a space or tab:
   `A=x # note` is `x`, and `A=x#y` is `x#y`.
 - **Errors name a line number and never the line's text.** A malformed line is
@@ -142,6 +143,33 @@ anything is written:
 Known gap: a bare base64 line made only of letters and digits and ending in
 `=` is a valid `KEY=` line, so it imports as a key with an empty value. Check
 `--dry-run` output before importing a file you did not write.
+
+### `--shell`
+
+`import --shell -f FILE` runs FILE in bash and imports every variable it sets,
+so any shell syntax works: quoting, escapes, `$VAR` expansion, `$(...)`, and
+multi-line values such as `TLS_KEY="$(cat key.pem)"`. It reads the result the
+way direnv reads an `.envrc`:
+
+1. bash starts with `--noprofile --norc` and only `PATH`, `HOME`, `USER`,
+   `LOGNAME`, `LANG` and `TMPDIR`, so the result does not depend on anyone's
+   shell setup.
+2. The plugin binary dumps the environment over a private pipe, bash sources
+   the file with `set -ae`, and the binary dumps it again over a second pipe.
+   Both pipes are closed while the file runs, so the file cannot write into
+   either dump.
+3. A variable whose value differs between the two dumps is imported. Variables
+   bash manages (`PWD`, `OLDPWD`, `SHLVL`, `_`) are left out. A variable the
+   file unsets, or sets to the value it already had, is not imported.
+
+The file's output is discarded, and bash's error text is never shown, because
+bash quotes the offending line. `set -e` stops at the first failing command,
+and the error names the line number and exit status only. The run times out
+after a minute.
+
+**The file is code.** It runs with the caller's permissions, so `--shell` is
+opt-in and meant for files the caller trusts. It needs bash, so it does not
+work on Windows. It reads a file on disk, not stdin or an envdir.
 - **`run` is the backstop.** Two `set` commands racing, or an object labelled
   by another tool, can still produce a duplicate. `run` lists the key and the
   objects that hold it and execs nothing, even when the values match.
@@ -169,8 +197,10 @@ Known gap: a bare base64 line made only of letters and digits and ending in
   limit.
 - **`set` merges.** It patches keys and creates the object if missing.
   Replacing the whole object needs `--replace`. **Not built.**
-- **Same validation on write as on run.** Valid variable names, no multi-line
-  values, `DATUM_*` keys refused.
+- **Same validation on write as on run.** Valid variable names, no NUL bytes
+  in values, `DATUM_*` keys refused. Values may span lines, so certificates
+  and keys can be stored; `list` prints a multi-line ConfigMap value quoted,
+  as `"line1\nline2"`.
 - **Credentials do not reach the child.** `DATUM_*` variables are scrubbed.
 - **`--dry-run`** shows a key-level diff; values are never shown.
 - **Secret values are masked.** Wherever a Secret key is shown, its value is

@@ -149,9 +149,9 @@ func TestParseErrors(t *testing.T) {
 		{name: "duplicate key via export", input: "A=1\nexport A=2\n", wantErr: "line 2: key already set on line 1"},
 		{name: "invalid key", input: "A=1\n1BAD=x\n", wantErr: "line 2: invalid key name (must match [A-Za-z_][A-Za-z0-9_]* and not start with DATUM_)"},
 		{name: "reserved key", input: "DATUM_X=1\n", wantErr: "line 1: invalid key name (must match [A-Za-z_][A-Za-z0-9_]* and not start with DATUM_)"},
-		{name: "unclosed double quote", input: `A="x` + "\n", wantErr: "line 1: quote is not closed on the same line (multi-line values are not supported)"},
-		{name: "unclosed single quote", input: `A='x"` + "\n", wantErr: "line 1: quote is not closed on the same line (multi-line values are not supported)"},
-		{name: "lone quote", input: `A="` + "\n", wantErr: "line 1: quote is not closed on the same line (multi-line values are not supported)"},
+		{name: "unclosed double quote", input: `A="x` + "\n", wantErr: "line 1: quote is not closed on the same line (for a multi-line value, import with --shell)"},
+		{name: "unclosed single quote", input: `A='x"` + "\n", wantErr: "line 1: quote is not closed on the same line (for a multi-line value, import with --shell)"},
+		{name: "lone quote", input: `A="` + "\n", wantErr: "line 1: quote is not closed on the same line (for a multi-line value, import with --shell)"},
 		{name: "text after closing quote", input: `A="a\"c"` + "\n", wantErr: "line 1: unexpected text after the closing quote"},
 	}
 	for _, tt := range tests {

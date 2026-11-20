@@ -27,6 +27,8 @@ type testEnv struct {
 	Stderr  *bytes.Buffer
 	Environ []string
 	Execs   []execCall
+	// ShellEnv stands in for running a file in bash (import --shell).
+	ShellEnv func(ctx context.Context, path string) (map[string]string, error)
 	// Project is the project the store was opened with.
 	Project string
 }
@@ -64,6 +66,7 @@ func (e *testEnv) run(args ...string) error {
 			e.Execs = append(e.Execs, execCall{Path: path, Argv: argv, Env: env})
 			return nil
 		},
+		ShellEnv: e.ShellEnv,
 	}
 	root := NewRoot(d)
 	root.SetArgs(args)
