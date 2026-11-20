@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
@@ -90,8 +91,19 @@ func printSources(d *Deps, sources []envset.Source, keysOnly bool) {
 			case src.Kind == envset.Secret:
 				fmt.Fprintf(d.Stdout, "  %s=%s\n", k, maskedValue)
 			default:
-				fmt.Fprintf(d.Stdout, "  %s=%s\n", k, src.Data[k])
+				fmt.Fprintf(d.Stdout, "  %s=%s\n", k, displayValue(src.Data[k]))
 			}
 		}
 	}
+}
+
+// displayValue keeps a ConfigMap value on one line: a value holding a newline
+// or another control character is printed Go-quoted ("line1\nline2").
+func displayValue(v string) string {
+	for _, r := range v {
+		if r < 0x20 || r == 0x7f {
+			return strconv.Quote(v)
+		}
+	}
+	return v
 }

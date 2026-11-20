@@ -86,12 +86,12 @@ func TestValidValue(t *testing.T) {
 		{name: "plain", value: "hello world", wantErr: ""},
 		{name: "spaces and tabs", value: " \tx\t ", wantErr: ""},
 		{name: "equals and quotes", value: `a="b"='c'`, wantErr: ""},
-		{name: "LF", value: "a\nb", wantErr: "value is multi-line"},
-		{name: "CR", value: "a\rb", wantErr: "value is multi-line"},
-		{name: "CRLF", value: "a\r\nb", wantErr: "value is multi-line"},
-		{name: "trailing LF", value: "a\n", wantErr: "value is multi-line"},
+		{name: "LF allowed", value: "a\nb", wantErr: ""},
+		{name: "CR allowed", value: "a\rb", wantErr: ""},
+		{name: "CRLF allowed", value: "a\r\nb", wantErr: ""},
+		{name: "PEM block allowed", value: "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n", wantErr: ""},
 		{name: "NUL", value: "a\x00b", wantErr: "value contains a NUL byte"},
-		{name: "multi-line before NUL", value: "a\x00\nb", wantErr: "value is multi-line"},
+		{name: "NUL in a multi-line value", value: "a\x00\nb", wantErr: "value contains a NUL byte"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -229,9 +229,9 @@ func TestAssemble(t *testing.T) {
 		{
 			name: "invalid value",
 			sources: []Source{
-				{Kind: ConfigMap, Name: "web", Data: map[string]string{"FOO": "a\nb"}},
+				{Kind: ConfigMap, Name: "web", Data: map[string]string{"FOO": "a\x00b"}},
 			},
-			wantErr: "FOO in configmap web: value is multi-line",
+			wantErr: "FOO in configmap web: value contains a NUL byte",
 		},
 		{
 			name: "NUL value",
@@ -276,9 +276,9 @@ func TestAssemble(t *testing.T) {
 		{
 			name: "keys checked in sorted order within a source",
 			sources: []Source{
-				{Kind: ConfigMap, Name: "web", Data: map[string]string{"Z": "a\nb", "A": "x y", "M": "1 2\n"}},
+				{Kind: ConfigMap, Name: "web", Data: map[string]string{"Z": "a\x00b", "A": "x\ny", "M": "1 2\x00"}},
 			},
-			wantErr: "M in configmap web: value is multi-line",
+			wantErr: "M in configmap web: value contains a NUL byte",
 		},
 	}
 	for _, tt := range tests {
@@ -459,18 +459,6 @@ func TestNoValueInErrors(t *testing.T) {
 		sources []Source
 	}{
 		{
-			name: "multi-line value",
-			sources: []Source{
-				{Kind: ConfigMap, Name: "web", Data: map[string]string{"FOO": marker + "\nx"}},
-			},
-		},
-		{
-			name: "CR value",
-			sources: []Source{
-				{Kind: Secret, Name: "web", Data: map[string]string{"FOO": marker + "\rx"}},
-			},
-		},
-		{
 			name: "NUL value",
 			sources: []Source{
 				{Kind: Secret, Name: "web", Data: map[string]string{"FOO": marker + "\x00x"}},
@@ -515,9 +503,6 @@ func TestNoValueInErrors(t *testing.T) {
 		})
 	}
 
-	if err := ValidValue(marker + "\nx"); err == nil || strings.Contains(err.Error(), marker) {
-		t.Errorf("ValidValue error leaks value: %v", err)
-	}
 	if err := ValidValue(marker + "\x00"); err == nil || strings.Contains(err.Error(), marker) {
 		t.Errorf("ValidValue error leaks value: %v", err)
 	}

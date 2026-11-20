@@ -55,13 +55,11 @@ func ValidKey(k string) error {
 
 var validKeyRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// ValidValue reports whether v may be a value: it contains no '\n', '\r' or
-// NUL byte. The error must NOT contain v; it says only which rule was broken
-// (for example "value is multi-line"). Callers prefix the key.
+// ValidValue reports whether v may be a value: it contains no NUL byte, which
+// an environment cannot carry. Newlines are allowed, so certificates and keys
+// can be values. The error must NOT contain v; it says only which rule was
+// broken. Callers prefix the key.
 func ValidValue(v string) error {
-	if strings.ContainsAny(v, "\n\r") {
-		return fmt.Errorf("value is multi-line")
-	}
 	if strings.IndexByte(v, 0) >= 0 {
 		return fmt.Errorf("value contains a NUL byte")
 	}

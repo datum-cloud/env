@@ -300,11 +300,25 @@ func TestSetSecretRejectsKeyValueArg(t *testing.T) {
 }
 
 func TestSetSecretMultilineValue(t *testing.T) {
+	// A PEM file piped in keeps its inner newlines; one trailing newline is
+	// dropped, as for any stdin value.
 	e := newTestEnv(t)
-	e.Stdin = strings.NewReader(setTestSecret + "\nmore\n")
+	pem := "-----BEGIN PRIVATE KEY-----\n" + setTestSecret + "\n-----END PRIVATE KEY-----"
+	e.Stdin = strings.NewReader(pem + "\n")
+	if err := e.run("set", "--secret", "web", "TLS_KEY"); err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	if got := e.Fake.Objects[envset.Secret]["web"].Data["TLS_KEY"]; got != pem {
+		t.Fatalf("stored %q, want the PEM block", got)
+	}
+	e.assertNoValue(nil, setTestSecret)
+}
 
+func TestSetNULValueRefused(t *testing.T) {
+	e := newTestEnv(t)
+	e.Stdin = strings.NewReader(setTestSecret + "\x00x\n")
 	err := e.run("set", "--secret", "web", "K")
-	assertCode(t, err, 111)
+	assertCode(t, err, ExitFailure)
 	e.assertNoValue(err, setTestSecret)
 	if n := len(e.Fake.Objects[envset.Secret]); n != 0 {
 		t.Errorf("secrets = %d, want 0", n)
@@ -364,13 +378,13 @@ func TestSetTooFewArgs(t *testing.T) {
 
 func TestSetBadArgs(t *testing.T) {
 	cases := map[string][]string{
-		"no equals":  {"set", "web", "FOO"},
-		"bad key":    {"set", "web", "1FOO=x"},
-		"DATUM key":  {"set", "web", "DATUM_X=x"},
-		"dup key":    {"set", "web", "A=1", "A=2"},
-		"bad name":   {"set", "Web", "A=1"},
-		"reserved":   {"set", "run", "A=1"},
-		"multi-line": {"set", "web", "A=x\ny"},
+		"no equals": {"set", "web", "FOO"},
+		"bad key":   {"set", "web", "1FOO=x"},
+		"DATUM key": {"set", "web", "DATUM_X=x"},
+		"dup key":   {"set", "web", "A=1", "A=2"},
+		"bad name":  {"set", "Web", "A=1"},
+		"reserved":  {"set", "run", "A=1"},
+		"NUL value": {"set", "web", "A=x\x00y"},
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {

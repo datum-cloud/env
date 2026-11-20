@@ -80,3 +80,15 @@ func TestListUsageErrors(t *testing.T) {
 	assertCode(t, e.run("list", "a", "b"), 100)
 	assertCode(t, e.run("list", "Bad"), 100)
 }
+
+func TestListQuotesMultilineConfigMapValue(t *testing.T) {
+	e := newTestEnv(t)
+	e.Fake.Put(envset.ConfigMap, "web", "web", map[string]string{"CERT": "line1\nline2", "PLAIN": "a b"})
+	if err := e.run("list", "web"); err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	want := "configmap web\n  CERT=\"line1\\nline2\"\n  PLAIN=a b\n"
+	if got := e.Stdout.String(); got != want {
+		t.Fatalf("stdout = %q, want %q", got, want)
+	}
+}
