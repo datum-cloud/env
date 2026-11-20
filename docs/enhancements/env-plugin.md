@@ -43,7 +43,9 @@ collide with a subcommand. There is no namespace option: datumctl supports only
 `default`.
 
 Each key belongs to exactly one object in the app. If two objects define the
-same key, nothing runs, even when the values match. See Collisions.
+same key, nothing runs, even when the values match. See Collisions. An app's
+keys override the same names in the caller's environment, as with envdir;
+that is not a collision.
 
 Managing an app:
 
@@ -119,6 +121,27 @@ in two labelled objects.
     public, so it stays two explicit steps: `unset --secret`, then `set`.
 - **`import` checks the whole file first.** If any key collides, nothing is
   written.
+
+## Import format
+
+A `.env` file is read line by line, and the whole file is checked before
+anything is written:
+
+- Blank lines and lines starting with `#` are skipped; a leading `export ` is
+  dropped.
+- `KEY=VALUE` splits on the first `=`. The key must be a valid variable name.
+- A value that opens a quote must close it on the same line. Multi-line values
+  are not supported, so a pasted PEM block fails on its first line instead of
+  its body lines being read as keys. Only a `#` comment may follow the closing
+  quote. There is no escape processing.
+- An unquoted value ends at a `#` that follows a space or tab:
+  `A=x # note` is `x`, and `A=x#y` is `x#y`.
+- **Errors name a line number and never the line's text.** A malformed line is
+  often a pasted secret, and errors go to stderr, which is often a CI log.
+
+Known gap: a bare base64 line made only of letters and digits and ending in
+`=` is a valid `KEY=` line, so it imports as a key with an empty value. Check
+`--dry-run` output before importing a file you did not write.
 - **`run` is the backstop.** Two `set` commands racing, or an object labelled
   by another tool, can still produce a duplicate. `run` lists the key and the
   objects that hold it and execs nothing, even when the values match.
@@ -140,7 +163,10 @@ in two labelled objects.
   origins and HTTP statuses. Error text never contains a value of either kind,
   and tests assert it. ConfigMap values are public and `list` shows them.
 - **Secret values never go on the command line.** `KEY=VALUE` is accepted for
-  ConfigMaps only. Secrets read the value from a no-echo prompt or stdin.
+  ConfigMaps only. Secrets read the value from a no-echo prompt whenever stdin
+  is a terminal, even with stderr redirected, so a typed value is never
+  echoed. Otherwise one value is read from stdin, up to 1 MiB, the Secret size
+  limit.
 - **`set` merges.** It patches keys and creates the object if missing.
   Replacing the whole object needs `--replace`. **Not built.**
 - **Same validation on write as on run.** Valid variable names, no multi-line

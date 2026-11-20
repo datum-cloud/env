@@ -98,7 +98,8 @@ them the plugin uses the current context.
 ## Rules that matter
 
 - **Each key lives in one object.** If two objects in an app define the same
-  key, `run` refuses, even when the values match.
+  key, `run` refuses, even when the values match. App keys do override the same
+  names in your own environment, as with envdir.
 - **Secret values never go on the command line.** `set --secret` reads them
   from a prompt or stdin.
 - **Changing a key needs confirmation.** At a terminal you are asked. Without
