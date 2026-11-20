@@ -45,6 +45,10 @@ jobs:
       - name: Test
         run: go test -count=1 ./...
 
+      # Verbose, so the log shows the real-child test ran rather than skipped.
+      - name: Run a real child the Windows way
+        run: go test -count=1 -v -run "RunChild|RealChild" ./internal/cli/
+
       - name: Smoke-test the binary
         shell: pwsh
         run: |
@@ -57,6 +61,9 @@ jobs:
           ./datumctl-env.exe import --shell web -f app.env 2>&1 | Out-Null
           if ($LASTEXITCODE -ne 100) { throw "import --shell exited $LASTEXITCODE, want 100" }
           "smoke test passed"
+          # The step's exit status is the last native command's, which is the
+          # expected 100 above; end with an explicit success.
+          exit 0
 
   build:
     # The plugin ships for these six targets. run uses a different exec path
