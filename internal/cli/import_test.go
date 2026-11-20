@@ -166,3 +166,28 @@ func TestImportSecretDryRunNoValues(t *testing.T) {
 	}
 	e.assertNoValue(err, setTestSecret)
 }
+
+// The review's case: a pasted private key line in a .env file must not reach
+// stderr. The error names the line number only, and nothing is written.
+func TestImportBadLineNeverQuoted(t *testing.T) {
+	const keyLine = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC+/abc"
+	for name, body := range map[string]string{
+		"bare key line":     "PORT=1\n" + keyLine + "=\n",
+		"multi-line quoted": "PORT=1\nTLS_KEY=\"-----BEGIN PRIVATE KEY-----\n" + keyLine + "=\n-----END PRIVATE KEY-----\"\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newTestEnv(t)
+			e.Stdin = strings.NewReader(body)
+			err := e.run("import", "--secret", "web", "-f", "-")
+			assertCode(t, err, ExitFailure)
+			if !strings.Contains(err.Error(), "line 2:") {
+				t.Fatalf("error = %v, want it to name line 2", err)
+			}
+			e.assertNoValue(err, "MIIEvQIBADANBgkqhkiG9w0B")
+			e.assertNoValue(err, "BEGIN PRIVATE KEY")
+			if len(e.Fake.Objects[envset.Secret]) != 0 {
+				t.Fatal("something was written")
+			}
+		})
+	}
+}

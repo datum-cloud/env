@@ -1,6 +1,7 @@
 // Package dotenv reads the two import formats: a .env file and a daemontools
-// envdir. It does not validate key names or values; callers run them through
-// envset.ValidKey and envset.ValidValue. Errors never contain a value.
+// envdir. Errors never contain a value. Parse errors never contain any text from
+// the file, only line numbers, because a malformed line is often a pasted
+// secret.
 package dotenv
 
 import (
@@ -11,38 +12,48 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"go.datum.net/env/internal/envset"
 )
 
 // Parse reads .env lines:
 //   - blank lines and lines whose first non-space character is '#' are skipped
 //   - an optional leading "export " is dropped
-//   - KEY=VALUE splits on the first '='; KEY is trimmed of spaces
-//   - VALUE is trimmed of surrounding spaces; if it is wrapped in matching
-//     single or double quotes, the quotes are removed and nothing else is
-//     changed (no escape processing)
-//   - a line with no '=' is an error naming the line number
-//   - a key appearing twice is an error naming the key
+//   - KEY=VALUE splits on the first '='; KEY is trimmed of spaces and must pass
+//     envset.ValidKey
+//   - a VALUE that starts with a single or double quote must end with the same
+//     quote on the same line; the quotes are removed and nothing inside is
+//     changed (no escape processing); after the closing quote only spaces or a
+//     '#' comment may follow
+//   - an unquoted VALUE ends at the first '#' preceded by a space or tab, and
+//     is trimmed of surrounding spaces ("A=x # note" is "x"; "A=x#y" is "x#y")
+//
+// Every error names a line number and never the line's text: a line with no
+// '=', an empty or invalid key, an unclosed quote, text after a closing quote,
+// and a key already set on an earlier line.
 func Parse(r io.Reader) (map[string]string, error) {
 	br := bufio.NewReader(r)
 	out := make(map[string]string)
+	firstLine := make(map[string]int)
 	lineNo := 0
 	for {
 		line, err := br.ReadString('\n')
 		if err != nil && err != io.EOF {
-			return nil, fmt.Errorf("read env file: %w", err)
+			return nil, fmt.Errorf("reading line %d: %w", lineNo+1, err)
 		}
 		if err == io.EOF && line == "" {
 			break
 		}
 		lineNo++
-		key, value, skip, perr := parseLine(line, lineNo)
-		if perr != nil {
-			return nil, perr
+		key, value, skip, perr := parseLine(line)
+		if perr != "" {
+			return nil, fmt.Errorf("line %d: %s", lineNo, perr)
 		}
 		if !skip {
-			if _, dup := out[key]; dup {
-				return nil, fmt.Errorf("duplicate key %q", key)
+			if first, dup := firstLine[key]; dup {
+				return nil, fmt.Errorf("line %d: key already set on line %d", lineNo, first)
 			}
+			firstLine[key] = lineNo
 			out[key] = value
 		}
 		if err == io.EOF {
@@ -53,27 +64,50 @@ func Parse(r io.Reader) (map[string]string, error) {
 }
 
 // parseLine handles one .env line. skip is true for blank and comment lines.
-func parseLine(line string, lineNo int) (key, value string, skip bool, err error) {
+// problem, when set, describes what is wrong without quoting the line.
+func parseLine(line string) (key, value string, skip bool, problem string) {
 	t := strings.TrimSpace(line)
 	if t == "" || t[0] == '#' {
-		return "", "", true, nil
+		return "", "", true, ""
 	}
 	if len(t) > len("export") && strings.HasPrefix(t, "export") && (t[6] == ' ' || t[6] == '\t') {
 		t = strings.TrimSpace(t[len("export"):])
 	}
 	i := strings.IndexByte(t, '=')
 	if i < 0 {
-		return "", "", false, fmt.Errorf("line %d: missing '='", lineNo)
+		return "", "", false, "missing '='"
 	}
 	key = strings.TrimSpace(t[:i])
 	if key == "" {
-		return "", "", false, fmt.Errorf("line %d: empty key", lineNo)
+		return "", "", false, "empty key"
 	}
-	value = strings.TrimSpace(t[i+1:])
-	if n := len(value); n >= 2 && (value[0] == '"' || value[0] == '\'') && value[n-1] == value[0] {
-		value = value[1 : n-1]
+	if envset.ValidKey(key) != nil {
+		return "", "", false, "invalid key name (must match [A-Za-z_][A-Za-z0-9_]* and not start with DATUM_)"
 	}
-	return key, value, false, nil
+	after := t[i+1:]
+	raw := strings.TrimLeft(after, " \t")
+	if raw != "" && raw[0] == '#' && len(raw) < len(after) {
+		// "A= # note": the comment starts right after the spaces.
+		return key, "", false, ""
+	}
+	if raw != "" && (raw[0] == '"' || raw[0] == '\'') {
+		end := strings.IndexByte(raw[1:], raw[0])
+		if end < 0 {
+			return "", "", false, "quote is not closed on the same line (multi-line values are not supported)"
+		}
+		rest := strings.TrimLeft(raw[end+2:], " \t")
+		if rest != "" && rest[0] != '#' {
+			return "", "", false, "unexpected text after the closing quote"
+		}
+		return key, raw[1 : end+1], false, ""
+	}
+	for j := 1; j < len(raw); j++ {
+		if raw[j] == '#' && (raw[j-1] == ' ' || raw[j-1] == '\t') {
+			raw = raw[:j]
+			break
+		}
+	}
+	return key, strings.TrimSpace(raw), false, ""
 }
 
 // ReadEnvdir reads a daemontools envdir: each regular file whose name does not

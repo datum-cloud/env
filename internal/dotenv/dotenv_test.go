@@ -76,24 +76,14 @@ func TestParse(t *testing.T) {
 			want:  map[string]string{"A": " x "},
 		},
 		{
-			name:  "mismatched quotes kept",
-			input: `A="x'` + "\n" + `B='x"` + "\n",
-			want:  map[string]string{"A": `"x'`, "B": `'x"`},
-		},
-		{
-			name:  "lone quote kept",
-			input: `A="` + "\n",
-			want:  map[string]string{"A": `"`},
-		},
-		{
 			name:  "nested quotes only outer layer removed",
 			input: `A="'x'"` + "\n",
 			want:  map[string]string{"A": "'x'"},
 		},
 		{
 			name:  "no escape processing",
-			input: `A="a\nb\"c"` + "\n",
-			want:  map[string]string{"A": `a\nb\"c`},
+			input: `A="a\nb\tc"` + "\n",
+			want:  map[string]string{"A": `a\nb\tc`},
 		},
 		{
 			name:  "CRLF line endings",
@@ -106,9 +96,24 @@ func TestParse(t *testing.T) {
 			want:  map[string]string{"A": "1", "B": "2"},
 		},
 		{
-			name:  "inline hash is part of value",
-			input: "A=x # not a comment\n",
-			want:  map[string]string{"A": "x # not a comment"},
+			name:  "comment after space ends an unquoted value",
+			input: "A=x # note\nB=y\t# tab note\n",
+			want:  map[string]string{"A": "x", "B": "y"},
+		},
+		{
+			name:  "hash without space before it is part of the value",
+			input: "A=x#y\nB=#z\n",
+			want:  map[string]string{"A": "x#y", "B": "#z"},
+		},
+		{
+			name:  "comment right after the equals gives an empty value",
+			input: "A= # note\n",
+			want:  map[string]string{"A": ""},
+		},
+		{
+			name:  "hash inside quotes is kept and a comment may follow",
+			input: `A="x # y" # note` + "\n" + `B='p#q'` + "\n",
+			want:  map[string]string{"A": "x # y", "B": "p#q"},
 		},
 	}
 	for _, tt := range tests {
@@ -139,9 +144,15 @@ func TestParseErrors(t *testing.T) {
 		{name: "empty key", input: "=x\n", wantErr: "line 1: empty key"},
 		{name: "empty key after trim", input: "A=1\n   =x\n", wantErr: "line 2: empty key"},
 		{name: "empty key after export", input: "export =x\n", wantErr: "line 1: empty key"},
-		{name: "duplicate key", input: "A=1\nA=2\n", wantErr: `duplicate key "A"`},
-		{name: "duplicate key with different spacing", input: "A=1\n  A  = 2\n", wantErr: `duplicate key "A"`},
-		{name: "duplicate key via export", input: "A=1\nexport A=2\n", wantErr: `duplicate key "A"`},
+		{name: "duplicate key", input: "A=1\nA=2\n", wantErr: "line 2: key already set on line 1"},
+		{name: "duplicate key with different spacing", input: "A=1\n\n  A  = 2\n", wantErr: "line 3: key already set on line 1"},
+		{name: "duplicate key via export", input: "A=1\nexport A=2\n", wantErr: "line 2: key already set on line 1"},
+		{name: "invalid key", input: "A=1\n1BAD=x\n", wantErr: "line 2: invalid key name (must match [A-Za-z_][A-Za-z0-9_]* and not start with DATUM_)"},
+		{name: "reserved key", input: "DATUM_X=1\n", wantErr: "line 1: invalid key name (must match [A-Za-z_][A-Za-z0-9_]* and not start with DATUM_)"},
+		{name: "unclosed double quote", input: `A="x` + "\n", wantErr: "line 1: quote is not closed on the same line (multi-line values are not supported)"},
+		{name: "unclosed single quote", input: `A='x"` + "\n", wantErr: "line 1: quote is not closed on the same line (multi-line values are not supported)"},
+		{name: "lone quote", input: `A="` + "\n", wantErr: "line 1: quote is not closed on the same line (multi-line values are not supported)"},
+		{name: "text after closing quote", input: `A="a\"c"` + "\n", wantErr: "line 1: unexpected text after the closing quote"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -291,5 +302,35 @@ func TestReadEnvdirNoValueInErrors(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), marker) {
 		t.Errorf("error leaks value: %q", err.Error())
+	}
+}
+
+// A malformed line is often a pasted secret, so no Parse error may contain any
+// text from the line: not the key, not the value, not a fragment of either.
+func TestParseErrorsContainNoLineText(t *testing.T) {
+	const b64 = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC"
+	cases := []struct {
+		name, input, secret string
+	}{
+		{"pasted key line with padding", "A=1\n" + b64 + "+/abc=\n", b64},
+		{"pasted key line without padding", b64 + "+/abc\n", b64},
+		{"multi-line quoted PEM", "TLS_KEY=\"-----BEGIN PRIVATE KEY-----\n" + b64 + "+/abc=\n-----END PRIVATE KEY-----\"\n", "BEGIN PRIVATE KEY"},
+		{"invalid key holding the secret", b64 + "+=x\n", b64},
+		{"duplicate secret-looking key", "c2VjcmV0=1\nc2VjcmV0=2\n", "c2VjcmV0"},
+		{"text after quote", `A="ok"` + b64 + "\n", b64},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse(strings.NewReader(tc.input))
+			if err == nil {
+				t.Fatal("Parse succeeded, want an error")
+			}
+			if strings.Contains(err.Error(), tc.secret) {
+				t.Fatalf("error contains line text %q: %v", tc.secret, err)
+			}
+			if !strings.HasPrefix(err.Error(), "line ") {
+				t.Fatalf("error does not start with a line number: %v", err)
+			}
+		})
 	}
 }
