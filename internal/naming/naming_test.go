@@ -15,7 +15,8 @@ func TestValid(t *testing.T) {
 		}
 	}
 
-	reject := []string{"", "Web", "1web", "web-", "web_x", "-web", strings.Repeat("a", 64)}
+	reject := make([]string, 0, 7+len(Reserved))
+	reject = append(reject, "", "Web", "1web", "web-", "web_x", "-web", strings.Repeat("a", 64))
 	reject = append(reject, Reserved...)
 	for _, name := range reject {
 		if err := Valid(name); err == nil {

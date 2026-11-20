@@ -352,8 +352,11 @@ func TestUnknownKindErrorsOnWrites(t *testing.T) {
 	}
 }
 
+// secretValue is seeded into objects; no error may contain it.
+const secretValue = "s3cr3t-VALUE"
+
 func TestErrorsNeverContainValues(t *testing.T) {
-	const value = "s3cr3t-VALUE"
+	const value = secretValue
 	ctx := context.Background()
 	boom := errors.New("server unavailable")
 
@@ -363,7 +366,7 @@ func TestErrorsNeverContainValues(t *testing.T) {
 			return true, nil, boom
 		})
 		_, err := k.SetKeys(ctx, envset.Secret, "web", "web", map[string]string{"P": value, "Q": value})
-		assertErrNoValue(t, err, value)
+		assertErrNoValue(t, err)
 	})
 
 	t.Run("patch on remove", func(t *testing.T) {
@@ -372,7 +375,7 @@ func TestErrorsNeverContainValues(t *testing.T) {
 			return true, nil, boom
 		})
 		err := k.RemoveKeys(ctx, envset.Secret, "web", []string{"P"})
-		assertErrNoValue(t, err, value)
+		assertErrNoValue(t, err)
 	})
 
 	t.Run("create on set", func(t *testing.T) {
@@ -381,7 +384,7 @@ func TestErrorsNeverContainValues(t *testing.T) {
 			return true, nil, boom
 		})
 		_, err := k.SetKeys(ctx, envset.Secret, "web", "web", map[string]string{"P": value})
-		assertErrNoValue(t, err, value)
+		assertErrNoValue(t, err)
 	})
 
 	t.Run("get", func(t *testing.T) {
@@ -390,7 +393,7 @@ func TestErrorsNeverContainValues(t *testing.T) {
 			return true, nil, boom
 		})
 		_, err := k.Get(ctx, envset.Secret, "web")
-		assertErrNoValue(t, err, value)
+		assertErrNoValue(t, err)
 		if err == nil || !strings.Contains(err.Error(), "getting secret web") {
 			t.Fatalf("Get error = %v, want kind and name", err)
 		}
@@ -402,16 +405,16 @@ func TestErrorsNeverContainValues(t *testing.T) {
 			return true, nil, boom
 		})
 		_, err := k.List(ctx, "web")
-		assertErrNoValue(t, err, value)
+		assertErrNoValue(t, err)
 	})
 }
 
-func assertErrNoValue(t *testing.T, err error, value string) {
+func assertErrNoValue(t *testing.T, err error) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected an error")
 	}
-	if strings.Contains(err.Error(), value) {
+	if strings.Contains(err.Error(), secretValue) {
 		t.Fatalf("error contains a value: %q", err.Error())
 	}
 }

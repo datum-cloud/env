@@ -62,13 +62,13 @@ func listApps(cmd *cobra.Command, d *Deps, s store.Store) error {
 	}
 	project, _ := cmd.Root().PersistentFlags().GetString("project")
 	if len(apps) == 0 {
-		fmt.Fprintf(d.Stdout, "No apps in project %s.\n", project)
+		_, _ = fmt.Fprintf(d.Stdout, "No apps in project %s.\n", project)
 		return nil
 	}
 	w := tabwriter.NewWriter(d.Stdout, 0, 8, 3, ' ', 0)
-	fmt.Fprintln(w, "APP\tCONFIGMAP KEYS\tSECRET KEYS")
+	_, _ = fmt.Fprintln(w, "APP\tCONFIGMAP KEYS\tSECRET KEYS")
 	for _, a := range apps {
-		fmt.Fprintf(w, "%s\t%d\t%d\n", a.Name, a.ConfigMapKeys, a.SecretKeys)
+		_, _ = fmt.Fprintf(w, "%s\t%d\t%d\n", a.Name, a.ConfigMapKeys, a.SecretKeys)
 	}
 	return w.Flush()
 }
@@ -78,7 +78,7 @@ func listApps(cmd *cobra.Command, d *Deps, s store.Store) error {
 // keysOnly, no values are shown.
 func printSources(d *Deps, sources []envset.Source, keysOnly bool) {
 	for _, src := range envset.Sort(sources) {
-		fmt.Fprintln(d.Stdout, src.Label())
+		_, _ = fmt.Fprintln(d.Stdout, src.Label())
 		keys := make([]string, 0, len(src.Data))
 		for k := range src.Data {
 			keys = append(keys, k)
@@ -87,11 +87,11 @@ func printSources(d *Deps, sources []envset.Source, keysOnly bool) {
 		for _, k := range keys {
 			switch {
 			case keysOnly:
-				fmt.Fprintf(d.Stdout, "  %s\n", k)
+				_, _ = fmt.Fprintf(d.Stdout, "  %s\n", k)
 			case src.Kind == envset.Secret:
-				fmt.Fprintf(d.Stdout, "  %s=%s\n", k, maskedValue)
+				_, _ = fmt.Fprintf(d.Stdout, "  %s=%s\n", k, maskedValue)
 			default:
-				fmt.Fprintf(d.Stdout, "  %s=%s\n", k, displayValue(src.Data[k]))
+				_, _ = fmt.Fprintf(d.Stdout, "  %s=%s\n", k, displayValue(src.Data[k]))
 			}
 		}
 	}

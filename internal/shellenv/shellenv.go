@@ -107,13 +107,13 @@ func Run(ctx context.Context, opts Options, path string) (map[string]string, err
 	if err != nil {
 		return nil, err
 	}
-	defer beforeR.Close()
+	defer func() { _ = beforeR.Close() }()
 	afterR, afterW, err := os.Pipe()
 	if err != nil {
-		beforeW.Close()
+		_ = beforeW.Close()
 		return nil, err
 	}
-	defer afterR.Close()
+	defer func() { _ = afterR.Close() }()
 
 	args := append([]string{"--noprofile", "--norc", "-c", script, "bash", abs}, opts.Dumper...)
 	cmd := exec.CommandContext(ctx, opts.Bash, args...)
@@ -127,12 +127,14 @@ func Run(ctx context.Context, opts Options, path string) (map[string]string, err
 	cmd.WaitDelay = 2 * time.Second
 
 	if err := cmd.Start(); err != nil {
-		beforeW.Close()
-		afterW.Close()
+		_ = beforeW.Close()
+		_ = afterW.Close()
 		return nil, err
 	}
-	beforeW.Close()
-	afterW.Close()
+	// The child holds its own copies of the write ends. Closing ours lets the
+	// readers see EOF once the child's copies close.
+	_ = beforeW.Close()
+	_ = afterW.Close()
 
 	before, after := make(chan []byte, 1), make(chan []byte, 1)
 	go func() { b, _ := io.ReadAll(beforeR); before <- b }()
@@ -221,7 +223,7 @@ func (l *limitWriter) Write(p []byte) (int, error) {
 		if k > l.n {
 			k = l.n
 		}
-		l.w.Write(p[:k])
+		_, _ = l.w.Write(p[:k])
 		l.n -= k
 	}
 	return len(p), nil

@@ -53,17 +53,17 @@ func runUnset(cmd *cobra.Command, d *Deps, secret, dryRun bool, args []string) e
 		}
 	}
 	if dryRun {
-		fmt.Fprintf(d.Stdout, "%s %s:\n", kind, name)
+		_, _ = fmt.Fprintf(d.Stdout, "%s %s:\n", kind, name)
 		for _, k := range keys {
-			fmt.Fprintf(d.Stdout, "  - %s\n", k)
+			_, _ = fmt.Fprintf(d.Stdout, "  - %s\n", k)
 		}
-		fmt.Fprintln(d.Stdout, "(dry run, nothing written)")
+		_, _ = fmt.Fprintln(d.Stdout, "(dry run, nothing written)")
 		return nil
 	}
 	if err := s.RemoveKeys(ctx, kind, name, keys); err != nil {
 		return Failure("removing keys from %s %s: %v", kind, name, err)
 	}
-	fmt.Fprintf(d.Stdout, "Removed %s from %s %s.\n", keyCount(len(keys)), kind, name)
+	_, _ = fmt.Fprintf(d.Stdout, "Removed %s from %s %s.\n", keyCount(len(keys)), kind, name)
 	return nil
 }
 

@@ -108,20 +108,20 @@ func runConvert(cmd *cobra.Command, d *Deps, dryRun bool, args []string) error {
 	}
 
 	if len(removed) == 0 {
-		fmt.Fprintf(d.Stdout, "Nothing to convert: %s already in secret %s.\n", strings.Join(keys, ", "), name)
+		_, _ = fmt.Fprintf(d.Stdout, "Nothing to convert: %s already in secret %s.\n", strings.Join(keys, ", "), name)
 		return nil
 	}
 
 	if dryRun {
-		fmt.Fprintf(d.Stdout, "configmap %s -> secret %s:\n", name, name)
+		_, _ = fmt.Fprintf(d.Stdout, "configmap %s -> secret %s:\n", name, name)
 		for _, p := range plan {
 			mark := ">"
 			if p.act == actDone {
 				mark = "="
 			}
-			fmt.Fprintf(d.Stdout, "  %s %s\n", mark, p.key)
+			_, _ = fmt.Fprintf(d.Stdout, "  %s %s\n", mark, p.key)
 		}
-		fmt.Fprintln(d.Stdout, "(dry run, nothing written)")
+		_, _ = fmt.Fprintln(d.Stdout, "(dry run, nothing written)")
 		return nil
 	}
 
@@ -135,11 +135,11 @@ func runConvert(cmd *cobra.Command, d *Deps, dryRun bool, args []string) error {
 			strings.Join(removed, ", "), name, name, err, name, strings.Join(removed, " "))
 	}
 
-	fmt.Fprintf(d.Stdout, "Moved %s from configmap %s to secret %s.\n", strings.Join(removed, ", "), name, name)
+	_, _ = fmt.Fprintf(d.Stdout, "Moved %s from configmap %s to secret %s.\n", strings.Join(removed, ", "), name, name)
 	if len(removed) == 1 {
-		fmt.Fprintln(d.Stderr, "This value was public before; rotate it if it was a real secret.")
+		_, _ = fmt.Fprintln(d.Stderr, "This value was public before; rotate it if it was a real secret.")
 	} else {
-		fmt.Fprintln(d.Stderr, "These values were public before; rotate them if they were real secrets.")
+		_, _ = fmt.Fprintln(d.Stderr, "These values were public before; rotate them if they were real secrets.")
 	}
 	return nil
 }

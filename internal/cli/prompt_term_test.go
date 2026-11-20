@@ -16,20 +16,20 @@ func pipePrompter(t *testing.T, input string) (*TermPrompter, func() string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { inR.Close() })
+	t.Cleanup(func() { _ = inR.Close() })
 	if _, err := io.WriteString(inW, input); err != nil {
 		t.Fatal(err)
 	}
-	inW.Close()
+	_ = inW.Close()
 
 	errR, errW, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { errR.Close() })
+	t.Cleanup(func() { _ = errR.Close() })
 	p := &TermPrompter{In: inR, ErrOut: errW}
 	return p, func() string {
-		errW.Close()
+		_ = errW.Close()
 		b, err := io.ReadAll(errR)
 		if err != nil {
 			t.Fatal(err)
