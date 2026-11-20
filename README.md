@@ -99,6 +99,10 @@ datumctl env set --secret web TLS_KEY < key.pem
 on files you trust. Its output and error text are never shown; a failure names
 the line number. It needs bash.
 
+When an app name is new, `set` and `import` at a terminal offer a name with a
+random suffix, such as `web-x7k2qz`, so two teams don't collide on `web`.
+Pressing Enter keeps the name you typed; type `y` to take the suggestion.
+
 `datumctl env run web -- ./server` is the same as the bare form. Use it when an
 app name would collide with a subcommand.
 

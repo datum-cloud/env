@@ -27,6 +27,13 @@ Matches the other datumctl plugins (`dns`, `compute`):
 - Release with `.goreleaser-plugin.yaml` (`datumctl-env_{Linux,Darwin,Windows}_{x86_64,arm64}`). **Not built.**
 - Catalog entry `plugins/env.yaml` in `datum-cloud/datumctl-plugins`, kept current
   by the `update-plugin-index` action. **Not built.**
+- CI on every push and pull request, matching `dns`: vet, tests, golangci-lint
+  with the same `.golangci.yml`, and a build of all six release targets.
+- `run` replaces the plugin process with the child (`syscall.Exec`), so the
+  child gets the PID, signals and exit status directly. Windows cannot replace
+  a process, so there `run` starts the child as a subprocess attached to the
+  same stdin, stdout and stderr, ignores Ctrl-C itself so the child handles
+  it, and exits with the child's status.
 
 ## Interface
 
@@ -73,7 +80,9 @@ Two teams can both reach for `web`, so names should carry some entropy. `set`
 
 - **Unseen `NAME`.** It offers `NAME-` plus a six-character suffix
   (`web-x7k2qz`) and asks whether to use it, keep `NAME` as typed, or enter
-  another, then writes. The chosen name is printed so the user can reuse it.
+  another, then writes. **Enter keeps the name as typed**, so a new app is
+  never created under a name the person did not type or explicitly accept
+  with `y`. A chosen suggestion is printed so the user can reuse it.
 - **`NAME` exists.** It writes without a naming prompt, but says which app it
   is writing into (object names and key counts, never values) and asks before
   changing a key that already has a value. Declining a change to an existing
@@ -122,6 +131,9 @@ in two labelled objects.
     public, so it stays two explicit steps: `unset --secret`, then `set`.
 - **`import` checks the whole file first.** If any key collides, nothing is
   written.
+- **`run` is the backstop.** Two `set` commands racing, or an object labelled
+  by another tool, can still produce a duplicate. `run` lists the key and the
+  objects that hold it and execs nothing, even when the values match.
 
 ## Import format
 
@@ -140,9 +152,14 @@ anything is written:
 - **Errors name a line number and never the line's text.** A malformed line is
   often a pasted secret, and errors go to stderr, which is often a CI log.
 
-Known gap: a bare base64 line made only of letters and digits and ending in
-`=` is a valid `KEY=` line, so it imports as a key with an empty value. Check
-`--dry-run` output before importing a file you did not write.
+- **A pasted base64 line is refused.** A base64 line ending in `=` parses as
+  a key with an empty value, and key names are printed. So an unquoted empty
+  value is refused when its key looks like encoded data: at least 16
+  characters, no underscore, and upper case, lower case and digits all
+  present. The key is not named in the error. A real empty value with such a
+  name can be written `KEY=""`. `--shell` refuses the same shape. A base64
+  line shorter than 16 characters still imports as a key, so check
+  `--dry-run` output before importing a file you did not write.
 
 ### `--shell`
 
@@ -170,9 +187,7 @@ after a minute.
 **The file is code.** It runs with the caller's permissions, so `--shell` is
 opt-in and meant for files the caller trusts. It needs bash, so it does not
 work on Windows. It reads a file on disk, not stdin or an envdir.
-- **`run` is the backstop.** Two `set` commands racing, or an object labelled
-  by another tool, can still produce a duplicate. `run` lists the key and the
-  objects that hold it and execs nothing, even when the values match.
+
 
 ## Rules
 
@@ -244,6 +259,6 @@ own exit status does too.
   and `datumctl get secret -o yaml` both reveal Secret values to anyone with
   access. Masking only keeps values out of normal output. Real protection
   comes from RBAC.
-- **Name collisions.** `NAME` selects only exact labels, so `web` and
-  `web-x7k2qz` are separate apps. Name clashes are only a concern when two
-  teams pick the same name, which the suffix suggestion addresses.
+- **Windows variable names are case-insensitive.** The child's environment is
+  merged by exact name, so an app key `PATH` and an inherited `Path` both
+  reach a Windows child. Not handled yet.
