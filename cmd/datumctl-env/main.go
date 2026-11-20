@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"syscall"
 
 	"go.datum.net/datumctl/plugin"
 
@@ -41,7 +40,7 @@ func main() {
 		Stderr:   os.Stderr,
 		Environ:  os.Environ,
 		LookPath: exec.LookPath,
-		Exec:     syscall.Exec,
+		Exec:     execChild,
 		ShellEnv: cli.ShellEnv,
 	}
 	err := cli.NewRoot(d).ExecuteContext(context.Background())
