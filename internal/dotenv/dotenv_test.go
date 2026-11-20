@@ -111,6 +111,21 @@ func TestParse(t *testing.T) {
 			want:  map[string]string{"c2VjcmV0LWJhc2U2NC1ib2R5PT0": ""},
 		},
 		{
+			name:  "unquoted empty value with an encoded-looking key is accepted",
+			input: "c2VjcmV0LWJhc2U2NC1ib2R5PT0=\n",
+			want:  map[string]string{"c2VjcmV0LWJhc2U2NC1ib2R5PT0": ""},
+		},
+		{
+			name:  "bare base64 line after another line is a key with empty value",
+			input: "A=1\nc2VjcmV0LWJhc2U2NC1ib2R5PT0=\n",
+			want:  map[string]string{"A": "1", "c2VjcmV0LWJhc2U2NC1ib2R5PT0": ""},
+		},
+		{
+			name:  "key ending in == gives an equals-sign value",
+			input: "abc==\n",
+			want:  map[string]string{"abc": "="},
+		},
+		{
 			name:  "comment right after the equals gives an empty value",
 			input: "A= # note\n",
 			want:  map[string]string{"A": ""},
@@ -157,7 +172,6 @@ func TestParseErrors(t *testing.T) {
 		{name: "unclosed double quote", input: `A="x` + "\n", wantErr: "line 1: quote is not closed on the same line (for a multi-line value, import with --shell)"},
 		{name: "unclosed single quote", input: `A='x"` + "\n", wantErr: "line 1: quote is not closed on the same line (for a multi-line value, import with --shell)"},
 		{name: "lone quote", input: `A="` + "\n", wantErr: "line 1: quote is not closed on the same line (for a multi-line value, import with --shell)"},
-		{name: "pasted base64 line ending in =", input: "A=1\nc2VjcmV0LWJhc2U2NC1ib2R5PT0=\n", wantErr: `line 2: looks like pasted encoded data, not KEY=VALUE (for a real empty value write KEY="")`},
 		{name: "text after closing quote", input: `A="a\"c"` + "\n", wantErr: "line 1: unexpected text after the closing quote"},
 	}
 	for _, tt := range tests {
@@ -311,6 +325,96 @@ func TestReadEnvdirNoValueInErrors(t *testing.T) {
 	}
 }
 
+func TestParseLines(t *testing.T) {
+	t.Run("line numbers count blank and comment lines", func(t *testing.T) {
+		input := "# head\n\nA=1\n  # c\nB=\"x\"\n\nC=2\n"
+		got, err := ParseLines(strings.NewReader(input))
+		if err != nil {
+			t.Fatalf("ParseLines error: %v", err)
+		}
+		want := []Entry{
+			{Line: 3, Key: "A", Value: "1"},
+			{Line: 5, Key: "B", Value: "x", Quoted: true},
+			{Line: 7, Key: "C", Value: "2"},
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("ParseLines = %+v, want %+v", got, want)
+		}
+	})
+	t.Run("quoted flag and values", func(t *testing.T) {
+		input := "A=\"x\"\nB='y'\nC=\"\"\nD=x\nE=\nF==\n"
+		got, err := ParseLines(strings.NewReader(input))
+		if err != nil {
+			t.Fatalf("ParseLines error: %v", err)
+		}
+		want := []Entry{
+			{Line: 1, Key: "A", Value: "x", Quoted: true},
+			{Line: 2, Key: "B", Value: "y", Quoted: true},
+			{Line: 3, Key: "C", Value: "", Quoted: true},
+			{Line: 4, Key: "D", Value: "x", Quoted: false},
+			{Line: 5, Key: "E", Value: "", Quoted: false},
+			{Line: 6, Key: "F", Value: "=", Quoted: false},
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("ParseLines = %+v, want %+v", got, want)
+		}
+	})
+	t.Run("file order is kept", func(t *testing.T) {
+		got, err := ParseLines(strings.NewReader("Z=1\nA=2\nM=3\n"))
+		if err != nil {
+			t.Fatalf("ParseLines error: %v", err)
+		}
+		keys := make([]string, 0, len(got))
+		for _, e := range got {
+			keys = append(keys, e.Key)
+		}
+		if want := []string{"Z", "A", "M"}; !reflect.DeepEqual(keys, want) {
+			t.Errorf("keys = %v, want %v", keys, want)
+		}
+	})
+	t.Run("agrees with Parse on a multi-line input", func(t *testing.T) {
+		input := "# top\nexport A=1\n\nB=\"two words\" # note\nC='q#x'\nD=\nE=\"\"\nF=a=b\nc2VjcmV0LWJhc2U2NC1ib2R5PT0=\nG=x # c\n"
+		entries, err := ParseLines(strings.NewReader(input))
+		if err != nil {
+			t.Fatalf("ParseLines error: %v", err)
+		}
+		m, err := Parse(strings.NewReader(input))
+		if err != nil {
+			t.Fatalf("Parse error: %v", err)
+		}
+		fromEntries := make(map[string]string)
+		for _, e := range entries {
+			fromEntries[e.Key] = e.Value
+		}
+		if !reflect.DeepEqual(fromEntries, m) {
+			t.Errorf("map from ParseLines = %q, Parse = %q", fromEntries, m)
+		}
+	})
+	t.Run("errors match Parse", func(t *testing.T) {
+		inputs := []string{
+			"BAD\n",
+			"A=1\nA=2\n",
+			"A=\"x\n",
+			"A=\"a\"x\n",
+			"=x\n",
+			"DATUM_X=1\n",
+		}
+		for _, input := range inputs {
+			_, perr := Parse(strings.NewReader(input))
+			entries, lerr := ParseLines(strings.NewReader(input))
+			if perr == nil || lerr == nil {
+				t.Fatalf("input %q: Parse err = %v, ParseLines err = %v; want both errors", input, perr, lerr)
+			}
+			if lerr.Error() != perr.Error() {
+				t.Errorf("input %q: ParseLines error = %q, Parse error = %q", input, lerr, perr)
+			}
+			if entries != nil {
+				t.Errorf("input %q: ParseLines returned entries with an error: %+v", input, entries)
+			}
+		}
+	})
+}
+
 // A malformed line is often a pasted secret, so no Parse error may contain any
 // text from the line: not the key, not the value, not a fragment of either.
 func TestParseErrorsContainNoLineText(t *testing.T) {
@@ -324,7 +428,6 @@ func TestParseErrorsContainNoLineText(t *testing.T) {
 		{"invalid key holding the secret", b64 + "+=x\n", b64},
 		{"duplicate secret-looking key", "c2VjcmV0=1\nc2VjcmV0=2\n", "c2VjcmV0"},
 		{"text after quote", `A="ok"` + b64 + "\n", b64},
-		{"bare base64 line", "A=1\nc2VjcmV0LWJhc2U2NC1ib2R5PT0=\n", "c2VjcmV0"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

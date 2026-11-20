@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"sort"
 
@@ -21,6 +22,11 @@ func newImportCmd(d *Deps) *cobra.Command {
 		Long: `Import keys from a .env file (-f, "-" for stdin) or a daemontools envdir
 (--from-envdir) into app NAME. The whole file is checked before anything is
 written. With --secret the keys go into Secret NAME.
+
+A blank value (KEY= with nothing after it, or only '=') is not imported. Every
+one is listed after the import, with its line number, so a pasted base64 line
+never becomes a key unnoticed. A name that looks like base64 is shortened to
+4 characters in that list. Write KEY="" to import a real empty value.
 
 With --shell, FILE is run in bash and every variable it sets is imported, so
 any shell syntax works, including multi-line values. The file is code: it runs
@@ -48,32 +54,46 @@ are never shown; a failure names the line number only.`,
 			var data map[string]string
 			var src string
 			var err error
+			// skipped holds the blank values that are not imported. They are
+			// reported after the write, or instead of it when nothing is left.
+			var skipped []skippedEntry
 			if shell {
 				src = file
 				data, err = d.ShellEnv(cmd.Context(), file)
 				if err != nil {
 					return Failure("running %s: %v", file, err)
 				}
-				// A pasted base64 line ending in "=" is an assignment in
-				// shell. The variable's name is the secret, so it is never
-				// named here.
 				for k, v := range data {
-					if v == "" && envset.LooksEncoded(k) {
-						return Failure("%s sets an empty variable whose name looks like encoded data, usually a pasted line; nothing was imported", file)
+					if envset.Blank(v) {
+						skipped = append(skipped, skippedEntry{Key: k, Value: v})
+						delete(data, k)
 					}
 				}
 			} else if hasFile {
 				src = file
+				r := d.Stdin
 				if file == "-" {
 					src = "stdin"
-					data, err = dotenv.Parse(d.Stdin)
 				} else {
 					f, oerr := os.Open(file)
 					if oerr != nil {
 						return Failure("reading %s: %v", file, oerr)
 					}
 					defer func() { _ = f.Close() }()
-					data, err = dotenv.Parse(f)
+					r = f
+				}
+				var entries []dotenv.Entry
+				entries, err = dotenv.ParseLines(r)
+				if err == nil {
+					data = make(map[string]string, len(entries))
+					for _, en := range entries {
+						// KEY="" is quoted, so it is a deliberate empty value.
+						if !en.Quoted && envset.Blank(en.Value) {
+							skipped = append(skipped, skippedEntry{Line: en.Line, Key: en.Key, Value: en.Value})
+							continue
+						}
+						data[en.Key] = en.Value
+					}
 				}
 			} else {
 				src = envdir
@@ -83,6 +103,10 @@ are never shown; a failure names the line number only.`,
 				return Failure("reading %s: %v", src, err)
 			}
 			if len(data) == 0 {
+				if len(skipped) > 0 {
+					printSkipped(d, skipped)
+					return Failure("nothing to import from %s: every value was blank", src)
+				}
 				return Failure("no keys in %s", src)
 			}
 
@@ -108,10 +132,16 @@ are never shown; a failure names the line number only.`,
 			if err != nil {
 				return err
 			}
-			return runWrite(cmd.Context(), &writeReq{
+			if err := runWrite(cmd.Context(), &writeReq{
 				d: d, s: s, kind: kind, name: name, keys: keys,
 				values: data, yes: yes, dryRun: dryRun,
-			})
+			}); err != nil {
+				return err
+			}
+			if len(skipped) > 0 {
+				printSkipped(d, skipped)
+			}
+			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&file, "file", "f", "", `.env file to import, or "-" for stdin`)
@@ -121,4 +151,32 @@ are never shown; a failure names the line number only.`,
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "change keys that already have a value without asking")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would change; write nothing")
 	return cmd
+}
+
+// skippedEntry is a blank value that import did not write. Line is the .env
+// line number, or 0 under --shell, which has no lines.
+type skippedEntry struct {
+	Line  int
+	Key   string
+	Value string
+}
+
+// printSkipped writes the blank-value report to d.Stdout, sorted by line and
+// then key. A key is shown only through envset.ReportName.
+func printSkipped(d *Deps, skipped []skippedEntry) {
+	sort.SliceStable(skipped, func(i, j int) bool {
+		if skipped[i].Line != skipped[j].Line {
+			return skipped[i].Line < skipped[j].Line
+		}
+		return skipped[i].Key < skipped[j].Key
+	})
+	_, _ = fmt.Fprintf(d.Stdout, "Not imported, blank value (%d):\n", len(skipped))
+	for _, s := range skipped {
+		name := envset.ReportName(s.Key, s.Value)
+		if s.Line > 0 {
+			_, _ = fmt.Fprintf(d.Stdout, "  line %-4d%s\n", s.Line, name)
+		} else {
+			_, _ = fmt.Fprintf(d.Stdout, "  %s\n", name)
+		}
+	}
 }

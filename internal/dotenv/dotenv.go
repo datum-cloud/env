@@ -16,26 +16,24 @@ import (
 	"go.datum.net/env/internal/envset"
 )
 
-// Parse reads .env lines:
-//   - blank lines and lines whose first non-space character is '#' are skipped
-//   - an optional leading "export " is dropped
-//   - KEY=VALUE splits on the first '='; KEY is trimmed of spaces and must pass
-//     envset.ValidKey
-//   - a VALUE that starts with a single or double quote must end with the same
-//     quote on the same line (multi-line values come in through --shell); the quotes are removed and nothing inside is
-//     changed (no escape processing); after the closing quote only spaces or a
-//     '#' comment may follow
-//   - an unquoted VALUE ends at the first '#' preceded by a space or tab, and
-//     is trimmed of surrounding spaces ("A=x # note" is "x"; "A=x#y" is "x#y")
-//   - an unquoted empty VALUE whose key envset.LooksEncoded is refused: it is
-//     almost always a pasted base64 line ending in '='; KEY="" is accepted
-//
-// Every error names a line number and never the line's text: a line with no
-// '=', an empty or invalid key, an unclosed quote, text after a closing quote,
-// and a key already set on an earlier line.
-func Parse(r io.Reader) (map[string]string, error) {
+// Entry is one KEY=VALUE line of a .env file.
+type Entry struct {
+	// Line is the 1-based line number.
+	Line int
+	Key  string
+	// Value is the parsed value: quotes removed, comment stripped.
+	Value string
+	// Quoted is set when the value was written inside quotes, which marks an
+	// empty or "=" value as deliberate.
+	Quoted bool
+}
+
+// ParseLines is Parse, returning every KEY=VALUE line in file order with its
+// line number and whether its value was quoted. Blank values are returned
+// like any other; the caller decides what to do with them.
+func ParseLines(r io.Reader) ([]Entry, error) {
 	br := bufio.NewReader(r)
-	out := make(map[string]string)
+	var entries []Entry
 	firstLine := make(map[string]int)
 	lineNo := 0
 	for {
@@ -47,7 +45,7 @@ func Parse(r io.Reader) (map[string]string, error) {
 			break
 		}
 		lineNo++
-		key, value, skip, perr := parseLine(line)
+		key, value, quoted, skip, perr := parseLine(line)
 		if perr != "" {
 			return nil, fmt.Errorf("line %d: %s", lineNo, perr)
 		}
@@ -56,52 +54,80 @@ func Parse(r io.Reader) (map[string]string, error) {
 				return nil, fmt.Errorf("line %d: key already set on line %d", lineNo, first)
 			}
 			firstLine[key] = lineNo
-			out[key] = value
+			entries = append(entries, Entry{Line: lineNo, Key: key, Value: value, Quoted: quoted})
 		}
 		if err == io.EOF {
 			break
 		}
 	}
+	return entries, nil
+}
+
+// Parse reads .env lines:
+//   - blank lines and lines whose first non-space character is '#' are skipped
+//   - an optional leading "export " is dropped
+//   - KEY=VALUE splits on the first '='; KEY is trimmed of spaces and must pass
+//     envset.ValidKey
+//   - a VALUE that starts with a single or double quote must end with the same
+//     quote on the same line (multi-line values come in through --shell); the quotes are removed and nothing inside is
+//     changed (no escape processing); after the closing quote only spaces or a
+//     '#' comment may follow
+//   - an unquoted VALUE ends at the first '#' preceded by a space or tab, and
+//     is trimmed of surrounding spaces ("A=x # note" is "x"; "A=x#y" is "x#y")
+//
+// Every error names a line number and never the line's text: a line with no
+// '=', an empty or invalid key, an unclosed quote, text after a closing quote,
+// and a key already set on an earlier line.
+func Parse(r io.Reader) (map[string]string, error) {
+	entries, err := ParseLines(r)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(entries))
+	for _, e := range entries {
+		out[e.Key] = e.Value
+	}
 	return out, nil
 }
 
 // parseLine handles one .env line. skip is true for blank and comment lines.
-// problem, when set, describes what is wrong without quoting the line.
-func parseLine(line string) (key, value string, skip bool, problem string) {
+// quoted is true when the value was written inside quotes. problem, when set,
+// describes what is wrong without quoting the line.
+func parseLine(line string) (key, value string, quoted, skip bool, problem string) {
 	t := strings.TrimSpace(line)
 	if t == "" || t[0] == '#' {
-		return "", "", true, ""
+		return "", "", false, true, ""
 	}
 	if len(t) > len("export") && strings.HasPrefix(t, "export") && (t[6] == ' ' || t[6] == '\t') {
 		t = strings.TrimSpace(t[len("export"):])
 	}
 	i := strings.IndexByte(t, '=')
 	if i < 0 {
-		return "", "", false, "missing '='"
+		return "", "", false, false, "missing '='"
 	}
 	key = strings.TrimSpace(t[:i])
 	if key == "" {
-		return "", "", false, "empty key"
+		return "", "", false, false, "empty key"
 	}
 	if envset.ValidKey(key) != nil {
-		return "", "", false, "invalid key name (must match [A-Za-z_][A-Za-z0-9_]* and not start with DATUM_)"
+		return "", "", false, false, "invalid key name (must match [A-Za-z_][A-Za-z0-9_]* and not start with DATUM_)"
 	}
 	after := t[i+1:]
 	raw := strings.TrimLeft(after, " \t")
 	if raw != "" && raw[0] == '#' && len(raw) < len(after) {
 		// "A= # note": the comment starts right after the spaces.
-		return key, "", false, ""
+		return key, "", false, false, ""
 	}
 	if raw != "" && (raw[0] == '"' || raw[0] == '\'') {
 		end := strings.IndexByte(raw[1:], raw[0])
 		if end < 0 {
-			return "", "", false, "quote is not closed on the same line (for a multi-line value, import with --shell)"
+			return "", "", false, false, "quote is not closed on the same line (for a multi-line value, import with --shell)"
 		}
 		rest := strings.TrimLeft(raw[end+2:], " \t")
 		if rest != "" && rest[0] != '#' {
-			return "", "", false, "unexpected text after the closing quote"
+			return "", "", false, false, "unexpected text after the closing quote"
 		}
-		return key, raw[1 : end+1], false, ""
+		return key, raw[1 : end+1], true, false, ""
 	}
 	for j := 1; j < len(raw); j++ {
 		if raw[j] == '#' && (raw[j-1] == ' ' || raw[j-1] == '\t') {
@@ -110,10 +136,7 @@ func parseLine(line string) (key, value string, skip bool, problem string) {
 		}
 	}
 	value = strings.TrimSpace(raw)
-	if value == "" && envset.LooksEncoded(key) {
-		return "", "", false, `looks like pasted encoded data, not KEY=VALUE (for a real empty value write KEY="")`
-	}
-	return key, value, false, ""
+	return key, value, false, false, ""
 }
 
 // ReadEnvdir reads a daemontools envdir: each regular file whose name does not

@@ -1,6 +1,7 @@
 package envset
 
 import (
+	"encoding/base64"
 	"errors"
 	"reflect"
 	"strings"
@@ -508,18 +509,138 @@ func TestNoValueInErrors(t *testing.T) {
 	}
 }
 
-func TestLooksEncoded(t *testing.T) {
-	for key, want := range map[string]bool{
-		"c2VjcmV0LWJhc2U2NC1ib2R5LWxpbmUtd2l0aC1wYWRkaW5nPT0": true,
-		"MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC": true,
-		"DATABASE_URL":       false,
-		"MyServiceApiKey":    false, // no digit
-		"lowercaseonly12345": false, // no upper case
-		"Ab1":                false, // too short
-		"Abcdefgh1234567_X":  false, // underscore
-	} {
-		if got := LooksEncoded(key); got != want {
-			t.Errorf("LooksEncoded(%q) = %v, want %v", key, got, want)
+func TestBlank(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		want  bool
+	}{
+		{name: "empty", value: "", want: true},
+		{name: "one equals", value: "=", want: true},
+		{name: "two equals", value: "==", want: true},
+		{name: "three equals", value: "===", want: true},
+		{name: "space", value: " ", want: false},
+		{name: "letter", value: "a", want: false},
+		{name: "trailing equals", value: "a=", want: false},
+		{name: "leading equals", value: "=a", want: false},
+		{name: "letter x", value: "x", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Blank(tt.value); got != tt.want {
+				t.Errorf("Blank(%q) = %v, want %v", tt.value, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLooksBase64(t *testing.T) {
+	tests := []struct {
+		name    string
+		nameIn  string
+		valueIn string
+		want    bool
+	}{
+		{name: "KEY= decodes", nameIn: "KEY", valueIn: "", want: true},
+		{name: "PORT= does not decode", nameIn: "PORT", valueIn: "", want: false},
+		{name: "long name decodes", nameIn: "APIKEYPRODUCTIONABC", valueIn: "", want: true},
+		{name: "secret-looking name decodes", nameIn: "c2VjcmV0LWJhc2U2NC1ib2R5PT0", valueIn: "", want: true},
+		{name: "value not blank", nameIn: "c2VjcmV0LWJhc2U2NC1ib2R5PT0", valueIn: "x", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := LooksBase64(tt.nameIn, tt.valueIn); got != tt.want {
+				t.Errorf("LooksBase64(%q, %q) = %v, want %v", tt.nameIn, tt.valueIn, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLooksBase64URLSafe(t *testing.T) {
+	// 0xfb 0xff repeated produces 6-bit groups 62 and 63, which encode as
+	// '-' and '_' in the URL-safe alphabet.
+	raw := make([]byte, 20)
+	for i := range raw {
+		if i%2 == 0 {
+			raw[i] = 0xfb
+		} else {
+			raw[i] = 0xff
 		}
+	}
+	enc := base64.URLEncoding.EncodeToString(raw)
+	idx := strings.IndexByte(enc, '=')
+	if idx < 0 {
+		t.Fatalf("encoding %q has no padding; test premise broken", enc)
+	}
+	name, rest := enc[:idx], enc[idx+1:]
+	if !strings.ContainsAny(name, "-_") {
+		t.Fatalf("name %q has no '-' or '_'; test premise broken", name)
+	}
+	if _, err := base64.StdEncoding.DecodeString(enc); err == nil {
+		t.Fatalf("StdEncoding decodes %q; test premise broken", enc)
+	}
+
+	if !LooksBase64(name, rest) {
+		t.Errorf("LooksBase64(%q, %q) = false, want true (URL-safe token)", name, rest)
+	}
+
+	stdName := strings.NewReplacer("-", "+", "_", "/").Replace(name)
+	if !LooksBase64(stdName, rest) {
+		t.Errorf("LooksBase64(%q, %q) = false, want true (StdEncoding token)", stdName, rest)
+	}
+}
+
+func TestReportName(t *testing.T) {
+	tests := []struct {
+		name    string
+		nameIn  string
+		valueIn string
+		want    string
+	}{
+		{
+			name:    "base64 secret name is shortened",
+			nameIn:  "c2VjcmV0LWJhc2U2NC1ib2R5PT0",
+			valueIn: "",
+			want:    "c2Vj… (27 characters, looks like base64)",
+		},
+		{
+			name:    "ordinary name unchanged",
+			nameIn:  "LOG_FILE",
+			valueIn: "",
+			want:    "LOG_FILE",
+		},
+		{
+			name:    "short decodable name shows all of it",
+			nameIn:  "KEY",
+			valueIn: "",
+			want:    "KEY… (3 characters, looks like base64)",
+		},
+		{
+			name:    "non-blank value is never shortened",
+			nameIn:  "KEY",
+			valueIn: "x",
+			want:    "KEY",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ReportName(tt.nameIn, tt.valueIn); got != tt.want {
+				t.Errorf("ReportName(%q, %q) = %q, want %q", tt.nameIn, tt.valueIn, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReportNameHidesTail(t *testing.T) {
+	name := "c2VjcmV0LWJhc2U2NC1ib2R5PT0"
+	out := ReportName(name, "")
+	if !LooksBase64(name, "") {
+		t.Fatalf("premise: LooksBase64(%q, \"\") should be true", name)
+	}
+	if strings.Contains(out, name[4:]) {
+		t.Errorf("ReportName output %q contains name tail %q", out, name[4:])
+	}
+	if !strings.HasPrefix(out, name[:4]) {
+		t.Errorf("ReportName output %q does not start with %q", out, name[:4])
 	}
 }

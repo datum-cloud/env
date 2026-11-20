@@ -4,10 +4,12 @@
 package envset
 
 import (
+	"encoding/base64"
 	"fmt"
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // Kind is the type of object a key lives in.
@@ -66,27 +68,49 @@ func ValidValue(v string) error {
 	return nil
 }
 
-// LooksEncoded reports whether key looks like a fragment of base64 or other
-// encoded data rather than a variable name: at least 16 characters, no
-// underscore, and upper case, lower case and digits all present. A pasted
-// base64 line ending in "=" parses as a key of that shape with an empty value,
-// and key names are printed, so callers refuse it without naming it.
-func LooksEncoded(key string) bool {
-	if len(key) < 16 || strings.Contains(key, "_") {
+// Blank reports whether an imported value carries nothing: it is empty or
+// made only of '=' characters. A pasted base64 line ending in "=" or "=="
+// parses as a key with exactly such a value.
+func Blank(v string) bool {
+	return strings.Trim(v, "=") == ""
+}
+
+// LooksBase64 reports whether the line name + "=" + value, as it would appear
+// in a file, decodes as padded standard or URL-safe base64 (encoding/base64
+// StdEncoding or URLEncoding). It is only meaningful when Blank(value). Many
+// real names decode by chance ("KEY=" does), so it decides how a name is
+// shown, never whether to fail.
+func LooksBase64(name, value string) bool {
+	if !Blank(value) {
 		return false
 	}
-	var upper, lower, digit bool
-	for _, r := range key {
-		switch {
-		case r >= 'A' && r <= 'Z':
-			upper = true
-		case r >= 'a' && r <= 'z':
-			lower = true
-		case r >= '0' && r <= '9':
-			digit = true
-		}
+	token := name + "=" + value
+	if _, err := base64.StdEncoding.DecodeString(token); err == nil {
+		return true
 	}
-	return upper && lower && digit
+	_, err := base64.URLEncoding.DecodeString(token)
+	return err == nil
+}
+
+// ReportName is how a blank variable's name is shown in an import report. A
+// name whose line LooksBase64 may be a pasted secret, so only its first 4
+// characters (fewer if shorter) and its length are shown:
+// "c2Vj… (46 characters, looks like base64)". Any other name is shown in full.
+func ReportName(name, value string) string {
+	if !LooksBase64(name, value) {
+		return name
+	}
+	runes := []rune(name)
+	n := utf8.RuneCountInString(name)
+	prefix := name
+	if n > 4 {
+		prefix = string(runes[:4])
+	}
+	noun := "characters"
+	if n == 1 {
+		noun = "character"
+	}
+	return fmt.Sprintf("%s… (%d %s, looks like base64)", prefix, n, noun)
 }
 
 // Sort returns a copy of sources ordered ConfigMaps first, then Secrets, each
