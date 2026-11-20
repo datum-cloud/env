@@ -1,5 +1,14 @@
 # env
 
+```sh
+# env(1) sets FOO for one command
+FOO=bar env | grep ^FOO=
+
+# datumctl env sets FOO in app web, then runs env with web's variables
+datumctl env set web FOO=bar
+datumctl env web -- env | grep ^FOO=
+```
+
 [envdir](https://cr.yp.to/daemontools/envdir.html), from daemontools, ran a
 program with its environment read from a directory: one file per variable. That
 suited software that lived in one place on one machine for years.
