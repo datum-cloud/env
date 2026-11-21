@@ -1,0 +1,116 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: Run on Ubuntu
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Vet
+        run: go vet ./...
+
+      # test/plugin runs the built binary against a real API server, which
+      # needs the envtest binaries (kube-apiserver and etcd). The tests fail
+      # rather than skip when CI cannot find them.
+      - name: Install envtest binaries
+        shell: bash
+        run: |
+          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@release-0.25
+          assets=$("$(go env GOPATH)/bin/setup-envtest" use 1.37.x -p path)
+          echo "KUBEBUILDER_ASSETS=$assets" >> "$GITHUB_ENV"
+
+      # The shellenv tests run real bash, which ubuntu-latest has.
+      - name: Test
+        run: go test -count=1 ./...
+
+  windows:
+    # run starts the child as a subprocess on Windows instead of replacing the
+    # process, and variable names there are case-insensitive. These run the
+    # tests, including a real child started that way, on a real Windows host.
+    name: Run on Windows
+    runs-on: windows-latest
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Vet
+        run: go vet ./...
+
+      # test/plugin runs the built binary against a real API server, which
+      # needs the envtest binaries (kube-apiserver and etcd). The tests fail
+      # rather than skip when CI cannot find them.
+      - name: Install envtest binaries
+        shell: bash
+        run: |
+          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@release-0.25
+          assets=$("$(go env GOPATH)/bin/setup-envtest" use 1.37.x -p path)
+          echo "KUBEBUILDER_ASSETS=$assets" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: go test -count=1 ./...
+
+      # Verbose, so the log shows the real-child test ran rather than skipped.
+      - name: Run a real child the Windows way
+        run: go test -count=1 -v -run "RunChild|RealChild" ./internal/cli/
+
+      # Verbose, so the log lists each harness test that ran on Windows.
+      - name: Run the plugin harness
+        run: go test -count=1 -v ./test/plugin/
+
+      - name: Smoke-test the binary
+        shell: pwsh
+        run: |
+          go build -o datumctl-env.exe ./cmd/datumctl-env
+          $manifest = ./datumctl-env.exe --plugin-manifest | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $manifest.name -ne "env") { throw "plugin manifest: exit $LASTEXITCODE, name '$($manifest.name)'" }
+          ./datumctl-env.exe --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "--help exited $LASTEXITCODE" }
+          $env:DATUM_PROJECT = "p"
+          ./datumctl-env.exe import --shell web -f app.env 2>&1 | Out-Null
+          if ($LASTEXITCODE -ne 100) { throw "import --shell exited $LASTEXITCODE, want 100" }
+          "smoke test passed"
+          # The step's exit status is the last native command's, which is the
+          # expected 100 above; end with an explicit success.
+          exit 0
+
+  build:
+    # The plugin ships for these six targets. run uses a different exec path
+    # on Windows, so building every target catches a platform-only break.
+    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        goos: [linux, darwin, windows]
+        goarch: [amd64, arm64]
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: go build -o /dev/null ./cmd/datumctl-env
