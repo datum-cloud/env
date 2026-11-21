@@ -311,8 +311,18 @@ credential with the `editor` role on a staging project stored as a repository
 secret. In PowerShell, `--` reaches `datumctl` when it is called directly; a
 PowerShell function drops `--` as its own end-of-parameters marker.
 
+The interactive paths are driven the same way a person at a keyboard drives
+them. Console tests start the built plugin on a pseudo-terminal, a pty on Unix
+and a ConPTY pseudo-console on Windows, type into it, and read the screen.
+They check that Enter at the name prompt keeps the typed name and `y` takes
+the suggestion, that a secret typed at the prompt is stored and never drawn on
+the screen, that answering no to a change writes nothing, and that Ctrl-C
+while a child runs reaches the child and its exit status comes back. They pass
+on Linux and on the Windows CI runner, and fail when Enter takes the
+suggestion or the secret prompt echoes.
+
 Not covered on Windows: the live Datum API through `datumctl`, which is no
-longer run in CI, and the interactive prompts and Ctrl-C, which need a console.
+longer run in CI.
 
 ## Open questions
 
