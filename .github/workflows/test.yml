@@ -69,6 +69,10 @@ jobs:
       - name: Run a real child the Windows way
         run: go test -count=1 -v -run "RunChild|RealChild" ./internal/cli/
 
+      # Verbose, so the log lists each harness test that ran on Windows.
+      - name: Run the plugin harness
+        run: go test -count=1 -v ./test/plugin/
+
       - name: Smoke-test the binary
         shell: pwsh
         run: |

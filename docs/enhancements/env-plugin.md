@@ -27,8 +27,10 @@ Matches the other datumctl plugins (`dns`, `compute`):
 - Release with `.goreleaser-plugin.yaml` (`datumctl-env_{Linux,Darwin,Windows}_{x86_64,arm64}`). **Not built.**
 - Catalog entry `plugins/env.yaml` in `datum-cloud/datumctl-plugins`, kept current
   by the `update-plugin-index` action. **Not built.**
-- CI on every push and pull request, matching `dns`: vet, tests, golangci-lint
-  with the same `.golangci.yml`, and a build of all six release targets.
+- CI on every push and pull request, matching `dns`: vet, tests on Linux and
+  Windows, golangci-lint with the same `.golangci.yml`, and a build of all six
+  release targets. The tests include `test/plugin`, which runs the built
+  binary against a real API server; see Verification.
 - `run` replaces the plugin process with the child (`syscall.Exec`), so the
   child gets the PID, signals and exit status directly. Windows cannot replace
   a process, so there `run` starts the child as a subprocess attached to the
@@ -270,21 +272,39 @@ Through `datumctl` itself (installed with `go install`, then
 the subcommand, plugin exit codes 100 and 111 reach the shell, and the child's
 own exit status does too.
 
-On Windows, in CI on every push (`.github/workflows/e2e.yml`): `datumctl` is
-installed, logs in as the `env-ci` service account on staging, and runs
-`datumctl env` in its own app, `ci-<run id>-<attempt>`, which is always deleted
-at the end. `set`, a Secret from stdin, `list` masking, `run` (the child sees
-the app's values and no `DATUM_*` variable), the child's exit status coming
-back through `datumctl`, `import` with the blank-value report, `unset`, and
-the `--shell` and `--yes` refusals all pass, under PowerShell 7 and Windows
-PowerShell 5.1. In PowerShell, `--` reaches `datumctl` when it is called
-directly; a PowerShell function drops `--` as its own end-of-parameters
-marker. The service account holds `editor` on the staging project, the
-smallest assignable role that can write ConfigMaps and Secrets; its key
-expires 2026-12-20.
+**The harness in `test/plugin`**, modeled on the `dns` plugin's, runs on Linux
+and Windows in CI on every push, with no Datum account and no secrets. It runs
+the built `datumctl-env` as a subprocess against a real Kubernetes API server
+(envtest). A TLS proxy gives that server the production project control-plane
+URL and accepts the bearer token, and a stub program stands in for
+`datumctl auth get-token`. It covers what the unit tests cannot reach:
 
-Not verified on Windows: the interactive prompts and Ctrl-C, which need a
-console.
+- label selectors, paging past 500 objects, merge-patch and base64 handling by
+  the real server, and the labels and Secret type that were stored;
+- the request URL (the project, and `--project` changing it), the bearer token,
+  and the user agent;
+- exit codes 100 and 111, and the environment a real child receives: the app's
+  values arrive, no `DATUM_*` variable does in any case, and the child's exit
+  status comes back;
+- `import` with the blank-value report, a pasted key line failing by line
+  number with none of it printed, `import --shell` re-running the binary, and
+  on Windows its refusal;
+- collisions, `convert-to-secret`, and the refusal to touch an unlabelled
+  object.
+
+Breaking the user agent or the `DATUM_*` scrub makes it fail. It needs the
+envtest binaries (`KUBEBUILDER_ASSETS`): CI installs them, and a local run
+without them skips with instructions, so `go test ./...` still works.
+
+An earlier version of CI instead logged in to staging as a service account and
+ran `datumctl env` through `datumctl` on Windows. It passed on 2026-11-20 under
+PowerShell 7 and Windows PowerShell 5.1, and was replaced because it needed a
+credential with the `editor` role on a staging project stored as a repository
+secret. In PowerShell, `--` reaches `datumctl` when it is called directly; a
+PowerShell function drops `--` as its own end-of-parameters marker.
+
+Not covered on Windows: the live Datum API through `datumctl`, which is no
+longer run in CI, and the interactive prompts and Ctrl-C, which need a console.
 
 ## Open questions
 
