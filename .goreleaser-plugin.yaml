@@ -1,0 +1,84 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+#
+# Release configuration for the datumctl-env plugin. Modeled on dns and
+# compute. Run it explicitly:
+#
+#   goreleaser release --config .goreleaser-plugin.yaml --clean
+#
+# Asset names must match the matrix datumctl expects for plugin installs:
+#
+#   datumctl-env_Linux_x86_64.tar.gz    datumctl-env_Darwin_x86_64.tar.gz
+#   datumctl-env_Linux_arm64.tar.gz     datumctl-env_Darwin_arm64.tar.gz
+#   datumctl-env_Windows_x86_64.zip     checksums.txt
+version: 2
+
+project_name: datumctl-env
+
+builds:
+  - id: datumctl-env
+    binary: datumctl-env # the name datumctl execs; must not carry os/arch suffixes
+    main: ./cmd/datumctl-env
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ignore:
+      # datumctl publishes no windows/arm64 asset name; drop the combination
+      # rather than shipping an archive nothing resolves to.
+      - goos: windows
+        goarch: arm64
+    ldflags:
+      # .Version has the leading "v" stripped; the plugin manifest reports a
+      # v-prefixed semver, matching dns and compute.
+      - "-X main.version=v{{ .Version }}"
+
+archives:
+  - id: datumctl-env
+    ids:
+      - datumctl-env
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    # The binary plus the license, which Apache-2.0 asks to travel with the
+    # binary, and the README, which documents the plugin. datumctl extracts
+    # the binary by name, so the extra files are harmless (compute ships them
+    # too). Keep the archive flat.
+    files:
+      - LICENSE
+      - README.md
+    wrap_in_directory: false
+    name_template: >-
+      {{ .ProjectName }}_
+      {{- title .Os }}_
+      {{- if eq .Arch "amd64" }}x86_64
+      {{- else if eq .Arch "386" }}i386
+      {{- else }}{{ .Arch }}{{ end }}
+
+# Two-column "<sha256>  <filename>" file, which is the format the catalog
+# action and `datumctl plugin install owner/repo` parse.
+checksum:
+  name_template: "checksums.txt"
+
+release:
+  # Release notes are written when the release is cut; append the archives
+  # rather than replacing them.
+  mode: append
+  # A tag with a prerelease suffix (v0.2.0-dev.1) publishes as a prerelease.
+  prerelease: auto
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+      - "^ci:"
