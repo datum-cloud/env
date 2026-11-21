@@ -265,11 +265,10 @@ with the session that owns it:
   (`stringData`) in all 25, and nothing is persisted.
 - A session that does not own the project gets Forbidden; that is the only
   failure seen.
-- Label selectors are accepted on ConfigMaps and Secrets. One project,
-  `datum/internal-dns-service`, holds 1674 ConfigMaps, so server-side
-  selection matters.
+- Label selectors are accepted on ConfigMaps and Secrets. One project held
+  1674 ConfigMaps, so server-side selection matters.
 
-The built plugin, against staging project `drewr-yh8cy8` (test apps deleted
+The built plugin, against a staging project (test apps deleted
 afterwards): create by `set` with labels, Secret from stdin, `list` with
 masking, run with the Secret reaching the child and no `DATUM_*` variable
 leaking, change refused without `--yes`, unchanged detection, collision
