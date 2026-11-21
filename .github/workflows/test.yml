@@ -10,10 +10,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Clone the code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -26,7 +26,7 @@ jobs:
       - name: Install envtest binaries
         shell: bash
         run: |
-          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@release-0.25
+          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.25.3
           assets=$("$(go env GOPATH)/bin/setup-envtest" use 1.37.x -p path)
           echo "KUBEBUILDER_ASSETS=$assets" >> "$GITHUB_ENV"
 
@@ -42,10 +42,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Clone the code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -58,7 +58,7 @@ jobs:
       - name: Install envtest binaries
         shell: bash
         run: |
-          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@release-0.25
+          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.25.3
           assets=$("$(go env GOPATH)/bin/setup-envtest" use 1.37.x -p path)
           echo "KUBEBUILDER_ASSETS=$assets" >> "$GITHUB_ENV"
 
@@ -101,10 +101,10 @@ jobs:
         goarch: [amd64, arm64]
     steps:
       - name: Clone the code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
