@@ -6,17 +6,35 @@
 // NAME=<unset>), or exit=N, which sets the exit status. It always ends by
 // printing DATUM_VARS=, the sorted, comma-separated names of every variable
 // whose name starts with DATUM_ in any case: a leak the plugin must prevent.
+//
+// With the single argument wait-interrupt it instead prints "waiting for
+// interrupt" and exits 42 when it receives Ctrl-C (SIGINT, or CTRL_C_EVENT on
+// Windows), or 99 if none arrives within 30 seconds. That shows Ctrl-C reached
+// the child and that the child's status came back.
 package main
 
 import (
 	"fmt"
 	"os"
+	"os/signal"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "wait-interrupt" {
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, os.Interrupt)
+		fmt.Println("waiting for interrupt")
+		select {
+		case <-sig:
+			os.Exit(42)
+		case <-time.After(30 * time.Second):
+			os.Exit(99)
+		}
+	}
 	code := 0
 	for _, arg := range os.Args[1:] {
 		if n, ok := strings.CutPrefix(arg, "exit="); ok {
