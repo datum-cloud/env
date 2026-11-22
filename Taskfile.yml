@@ -1,0 +1,7 @@
+version: '3'
+
+tasks:
+  notice:
+    desc: Regenerate the NOTICE file of third-party licenses
+    cmds:
+      - ./scripts/licenses/notice.sh
