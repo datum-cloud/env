@@ -6,6 +6,10 @@
 # and the sections are merged, one per package, sorted by name.
 set -euo pipefail
 
+# sort -f below orders sections by the locale's collation, so pin the C
+# locale: NOTICE must come out byte-identical on every machine.
+export LC_ALL=C
+
 GO_LICENSES_VERSION=v1.6.0
 PLATFORMS=(linux darwin windows)
 
