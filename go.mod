@@ -2,6 +2,8 @@ module go.datum.net/env
 
 go 1.26.0
 
+toolchain go1.27.4
+
 require (
 	github.com/aymanbagabas/go-pty v0.2.3
 	github.com/spf13/cobra v1.10.2
