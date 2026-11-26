@@ -67,14 +67,12 @@ func newControlPlaneProxy(target *rest.Config) (*controlPlaneProxy, error) {
 	p := &controlPlaneProxy{}
 	reverse := &httputil.ReverseProxy{
 		Transport: transport,
-		Director: func(r *http.Request) {
-			r.URL.Scheme = upstream.Scheme
-			r.URL.Host = upstream.Host
-			r.Host = upstream.Host
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(upstream)
 			// The bearer token means nothing upstream, and leaving it would
 			// make the API server try token auth and reject the request
 			// before it considers the client certificate.
-			r.Header.Del("Authorization")
+			r.Out.Header.Del("Authorization")
 		},
 	}
 

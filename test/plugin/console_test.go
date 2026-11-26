@@ -128,7 +128,8 @@ func (c *console) wait() int {
 	done := make(chan error, 1)
 	go func() { done <- c.cmd.Wait() }()
 	select {
-	case <-done:
+	case err := <-done:
+		_ = err
 	case <-time.After(60 * time.Second):
 		_ = c.cmd.Process.Kill()
 		c.t.Fatalf("the plugin did not exit; the screen shows:\n%s", c.screen())
