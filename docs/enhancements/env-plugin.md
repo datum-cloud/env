@@ -238,8 +238,10 @@ use to a child process. It reads a file on disk, not stdin or an envdir.
 - **Secret values never go on the command line.** `KEY=VALUE` is accepted for
   ConfigMaps only. Secrets read the value from a no-echo prompt whenever stdin
   is a terminal, even with stderr redirected, so a typed value is never
-  echoed. Otherwise one value is read from stdin, up to 1 MiB, the Secret size
-  limit.
+  echoed. The prompt reads until Ctrl-D, and Enter adds a newline, so a
+  pasted key or certificate keeps its lines. Otherwise one value is read from
+  stdin. Either way the value is up to 1 MiB, the Secret size limit, and one
+  trailing newline is dropped.
 - **`set` merges.** It patches keys and creates the object if missing.
   Replacing the whole object needs `--replace`. **Not built.**
 - **Same validation on write as on run.** Valid variable names, no NUL bytes

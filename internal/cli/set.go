@@ -20,7 +20,9 @@ func newSetCmd(d *Deps) *cobra.Command {
 
 Without --secret, each ARG is KEY=VALUE and the keys go into ConfigMap NAME.
 With --secret, each ARG is a KEY and the values are read from a no-echo prompt,
-or from stdin when there is no terminal (then exactly one KEY).`,
+or from stdin when there is no terminal (then exactly one KEY). At the prompt,
+type or paste the value and press Ctrl-D to end it; Enter adds a newline, so a
+value may span lines.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) < 2 {
@@ -96,17 +98,22 @@ or from stdin when there is no terminal (then exactly one KEY).`,
 // maxSecretValue caps a value read from stdin at the API's Secret size limit.
 const maxSecretValue = 1 << 20
 
-// readSecretValues reads a value for each key: from a no-echo prompt when
-// stdin is a terminal (even if stderr is redirected), otherwise the single
-// key's value from stdin, capped at maxSecretValue, with one trailing newline
-// removed. Errors never contain a value.
+// readSecretValues reads a value for each key: from a no-echo prompt that
+// ends at Ctrl-D when stdin is a terminal (even if stderr is redirected),
+// otherwise the single key's value from stdin. Either way the value is capped
+// at maxSecretValue and has one trailing newline removed. Errors never contain
+// a value.
 func readSecretValues(d *Deps, keys []string) (map[string]string, error) {
 	out := make(map[string]string, len(keys))
 	if d.Prompt.SecretInput() {
 		for _, k := range keys {
-			v, err := d.Prompt.Secret(k + ": ")
+			v, err := d.Prompt.Secret(k + " (end with Ctrl-D): ")
 			if err != nil {
 				return nil, Failure("reading %s: %v", k, err)
+			}
+			v = trimFinalNewline(v)
+			if len(v) > maxSecretValue {
+				return nil, Failure("%s: value is larger than 1 MiB, the Secret size limit", k)
 			}
 			if err := validSecretValue(v); err != nil {
 				return nil, Failure("%s: %v", k, err)
@@ -124,13 +131,7 @@ func readSecretValues(d *Deps, keys []string) (map[string]string, error) {
 	if err != nil {
 		return nil, Failure("reading stdin: %v", err)
 	}
-	v := string(b)
-	switch {
-	case strings.HasSuffix(v, "\r\n"):
-		v = v[:len(v)-2]
-	case strings.HasSuffix(v, "\n"):
-		v = v[:len(v)-1]
-	}
+	v := trimFinalNewline(string(b))
 	if len(v) > maxSecretValue {
 		return nil, Failure("%s: value is larger than 1 MiB, the Secret size limit", keys[0])
 	}
@@ -139,6 +140,18 @@ func readSecretValues(d *Deps, keys []string) (map[string]string, error) {
 	}
 	out[keys[0]] = v
 	return out, nil
+}
+
+// trimFinalNewline removes one trailing "\r\n" or "\n": the end of the last
+// line of a piped file, or the Enter pressed before Ctrl-D at the prompt.
+func trimFinalNewline(v string) string {
+	switch {
+	case strings.HasSuffix(v, "\r\n"):
+		return v[:len(v)-2]
+	case strings.HasSuffix(v, "\n"):
+		return v[:len(v)-1]
+	}
+	return v
 }
 
 // validSecretValue is envset.ValidValue plus a refusal of the empty value: an
