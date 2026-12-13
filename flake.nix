@@ -45,6 +45,9 @@
             pkgs.go-task
           ];
           # Use the toolchain from nixpkgs and never download another one.
+          # go.mod's toolchain line may name a newer patch release than
+          # nixpkgs has; Go builds with the local one as long as it meets the
+          # go directive. buildGoModule sets the same for `nix build`.
           env.GOTOOLCHAIN = "local";
         };
       });
