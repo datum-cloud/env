@@ -198,8 +198,10 @@ func TestConsoleSecretIsNotEchoed(t *testing.T) {
 	const typed = "typed-console-s3cret"
 
 	c := startConsole(t, "set", "--secret", app, "TOKEN")
-	c.expect("TOKEN:")
-	c.typeKeys(typed + "\r")
+	c.expect("TOKEN (end with Ctrl-D):")
+	// Enter adds a newline to the value; Ctrl-D ends it. The final newline is
+	// dropped, as for a value piped in.
+	c.typeKeys(typed + "\r\x04")
 	wantExit(t, c, c.wait(), 0)
 	c.expect("Set 1 key in secret " + app)
 	if strings.Contains(c.screen(), typed) {
@@ -207,6 +209,27 @@ func TestConsoleSecretIsNotEchoed(t *testing.T) {
 	}
 	if got := string(secret(t, app).Data["TOKEN"]); got != typed {
 		t.Fatalf("stored TOKEN = %q, want what was typed", got)
+	}
+}
+
+// A multi-line value pasted at the prompt keeps every line, and none of it
+// appears on the screen.
+func TestConsoleSecretKeepsPastedLines(t *testing.T) {
+	app := newApp(t)
+	plugin(t, "", "set", app, "PORT=1").wantCode(t, 0)
+	lines := []string{"-----BEGIN DUMMY KEY-----", "pasted-console-s3cret", "-----END DUMMY KEY-----"}
+
+	c := startConsole(t, "set", "--secret", app, "KEY")
+	c.expect("KEY (end with Ctrl-D):")
+	// Terminals send a pasted newline as CR.
+	c.typeKeys(strings.Join(lines, "\r") + "\r\x04")
+	wantExit(t, c, c.wait(), 0)
+	c.expect("Set 1 key in secret " + app)
+	if strings.Contains(c.screen(), lines[1]) {
+		t.Fatalf("the pasted secret appeared on the screen:\n%s", c.screen())
+	}
+	if got, want := string(secret(t, app).Data["KEY"]), strings.Join(lines, "\n"); got != want {
+		t.Fatalf("stored KEY = %q, want %q", got, want)
 	}
 }
 
