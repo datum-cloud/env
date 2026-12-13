@@ -20,8 +20,8 @@
           pname = "datumctl-env";
           version = "dev";
           src = ./.;
-          # Hash of the vendored Go modules. Update it when go.mod or go.sum
-          # change: build once with lib.fakeHash and copy the hash from the error.
+          # Hash of the vendored Go modules. Update it after changing go.mod or
+          # go.sum with `task nix-update-hash`; CI does it on pushed branches.
           vendorHash = "sha256-uDHIu3nFax33KLpEJQlDmwy8LMFzriBG7dq0VZD82HQ=";
           subPackages = [ "cmd/datumctl-env" ];
           # Match the release build, which goreleaser makes with CGO_ENABLED=0.
