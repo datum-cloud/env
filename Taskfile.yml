@@ -5,3 +5,10 @@ tasks:
     desc: Regenerate the NOTICE file of third-party licenses
     cmds:
       - ./scripts/licenses/notice.sh
+
+  nix-update-hash:
+    desc: Update the vendorHash in flake.nix after go.mod or go.sum change
+    cmds:
+      # nix-update rebuilds the vendored modules, reads the real hash and
+      # writes it back. --inputs-from . uses the nixpkgs pinned in flake.lock.
+      - nix run --inputs-from . nixpkgs#nix-update -- --flake --version=skip default
