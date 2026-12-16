@@ -22,7 +22,7 @@
           src = ./.;
           # Hash of the vendored Go modules. Update it after changing go.mod or
           # go.sum with `task nix-update-hash`; CI does it on pushed branches.
-          vendorHash = "sha256-uDHIu3nFax33KLpEJQlDmwy8LMFzriBG7dq0VZD82HQ=";
+          vendorHash = "sha256-fUtElV7HMatBXIMeMDDCDSHHzoB16qIvDrz42qAkcdA=";
           subPackages = [ "cmd/datumctl-env" ];
           # Match the release build, which goreleaser makes with CGO_ENABLED=0.
           env.CGO_ENABLED = 0;
