@@ -137,8 +137,14 @@ access control. Anyone who can run a program with an app's environment can read
 its Secret values, for example with `datumctl env web -- printenv DB_PASSWORD`.
 Limit access with RBAC on the Secret.
 
+Write access needs the same care as read access. Anyone who can change an app's
+ConfigMap or Secret can set variables such as `LD_PRELOAD`, `NODE_OPTIONS` or
+`BASH_ENV`, which make the program, or what it starts, load or run their code
+wherever the app runs. Grant write access to an app's objects only to people
+you would let change the program itself.
+
 ## Status
 
-Implemented, not released. See the
-[design doc](docs/enhancements/env-plugin.md) for what is built, what is not,
-and what has been verified.
+Released. See [Releases](https://github.com/datum-cloud/env/releases) for
+versions, and the [design doc](docs/enhancements/env-plugin.md) for what is
+built, what is not, and what has been verified.
