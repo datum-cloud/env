@@ -5325,7 +5325,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## k8s.io/api
 
 * Name: k8s.io/api
-* Version: v0.37.2
+* Version: v0.37.4
 * License: Apache-2.0
 
 ```
@@ -5537,7 +5537,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## k8s.io/apimachinery/pkg
 
 * Name: k8s.io/apimachinery/pkg
-* Version: v0.37.2
+* Version: v0.37.4
 * License: Apache-2.0
 
 ```
@@ -5749,7 +5749,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## k8s.io/apimachinery/third_party/forked/golang
 
 * Name: k8s.io/apimachinery/third_party/forked/golang
-* Version: v0.37.2
+* Version: v0.37.4
 * License: BSD-3-Clause
 
 ```
@@ -5786,7 +5786,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## k8s.io/client-go
 
 * Name: k8s.io/client-go
-* Version: v0.37.2
+* Version: v0.37.4
 * License: Apache-2.0
 
 ```

@@ -14,7 +14,9 @@ type Prompter interface {
 	SecretInput() bool
 	// Line shows question and returns the answer without its newline.
 	Line(question string) (string, error)
-	// Secret shows prompt and reads a line without echoing it.
+	// Secret shows prompt and reads a value without echoing it, up to Ctrl-D.
+	// The value may span lines, and it ends with a newline if Enter was
+	// pressed before Ctrl-D.
 	Secret(prompt string) (string, error)
 	// Confirm asks a yes/no question whose default is no. "y" or "yes"
 	// (any case) is yes; anything else, including empty, is no.

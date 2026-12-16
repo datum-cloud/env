@@ -67,7 +67,8 @@ datumctl env web -- ./server --port 8080
 # Set config values (ConfigMap `web`)
 datumctl env set web PORT=8080 LOG_LEVEL=info
 
-# Set a secret value: prompts without echo, or reads stdin when piped
+# Set a secret value: prompts without echo, or reads stdin when piped.
+# At the prompt, press Ctrl-D to end the value; Enter adds a newline.
 datumctl env set --secret web DB_PASSWORD
 
 # See apps, then one app's keys (Secret values show as *****)
@@ -91,7 +92,8 @@ datumctl env import --secret web --from-envdir ./secrets
 # Run a file in bash and import what it sets: any shell syntax, multi-line values
 datumctl env import --secret --shell web -f app.env
 
-# Store a certificate or key; values may span lines
+# Store a certificate or key; values may span lines. Pipe the file, or run
+# without the redirect, paste at the prompt and press Ctrl-D
 datumctl env set --secret web TLS_KEY < key.pem
 ```
 
