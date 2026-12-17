@@ -43,9 +43,12 @@ datumctl plugin install env
 To build it from source instead, install the binary and trust it:
 
 ```sh
-go install ./cmd/datumctl-env      # its install directory must be on $PATH
+go install ./cmd/datumctl-env      # installs $GOPATH/bin/datumctl-env
 datumctl plugin trust env
 ```
+
+`go install` writes to `$GOBIN` instead when it is set. Either directory must
+be on your `PATH` for datumctl to find the plugin.
 
 Trust is pinned to the binary's fingerprint. After every rebuild, run both
 commands again.
