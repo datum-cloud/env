@@ -32,8 +32,15 @@ refuses to start on a partial or conflicting configuration. The design is in
 
 ## Install
 
-The plugin is not in the official catalog yet, so build it from source and
-trust the binary:
+Install it from the official catalog:
+
+```sh
+datumctl plugin install env
+```
+
+`datumctl plugin upgrade` updates it to later releases.
+
+To build it from source instead, install the binary and trust it:
 
 ```sh
 go install ./cmd/datumctl-env      # installs ~/go/bin/datumctl-env
