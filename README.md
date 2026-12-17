@@ -43,7 +43,7 @@ datumctl plugin install env
 To build it from source instead, install the binary and trust it:
 
 ```sh
-go install ./cmd/datumctl-env      # installs ~/go/bin/datumctl-env
+go install ./cmd/datumctl-env      # its install directory must be on $PATH
 datumctl plugin trust env
 ```
 
