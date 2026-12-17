@@ -32,13 +32,23 @@ refuses to start on a partial or conflicting configuration. The design is in
 
 ## Install
 
-The plugin is not in the official catalog yet, so build it from source and
-trust the binary:
+Install it from the official catalog:
 
 ```sh
-go install ./cmd/datumctl-env      # installs ~/go/bin/datumctl-env
+datumctl plugin install env
+```
+
+`datumctl plugin upgrade` updates it to later releases.
+
+To build it from source instead, install the binary and trust it:
+
+```sh
+go install ./cmd/datumctl-env      # installs $GOPATH/bin/datumctl-env
 datumctl plugin trust env
 ```
+
+`go install` writes to `$GOBIN` instead when it is set. Either directory must
+be on your `PATH` for datumctl to find the plugin.
 
 Trust is pinned to the binary's fingerprint. After every rebuild, run both
 commands again.
